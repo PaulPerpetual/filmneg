@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import analysis, color, curves, dust, imageio, pipeline
+from . import analysis, cineon, color, curves, dust, imageio, pipeline
 
 WEB = Path(__file__).parent / "web"
 PREVIEW = 1600
@@ -376,7 +376,26 @@ class Session:
         side.write_text(json.dumps(keep, indent=1))
         return str(side)
 
+    def export_cineon(self, params):
+        """The raw negative as Cineon log: crop, straightening and rotation only,
+        no colour or tone edits and no dust repair (dust is dark on a negative).
+        The scan has to be linear (FlexColor gamma 1.0, no corrections)."""
+        self.task("Exporting Cineon", 0.1)
+        base = params.get("base") or cineon.estimate_base(self.scan.rgb)
+        out = pipeline.crop(self.source("full", params, nr=False), params["crop"])
+        out = cineon.to_cineon(out, base)
+        q = int(params.get("quarter", 0)) % 4
+        if q:
+            out = np.ascontiguousarray(np.rot90(out, -q))  # clockwise
+        self.task("Exporting Cineon", 0.9)
+        path = export_path(self.scan.path, "_cineon.tif")
+        imageio.save_tiff16(path, out, None, settings={"cineon": True, "film_base": base})
+        self.task("", 1)
+        return str(path), base
+
     def export(self, params, fmt="tiff", samples=None):
+        if fmt == "cineon":
+            return self.export_cineon(params)[0]
         self.task("Exporting", 0.1)
         out = self.render(params, size="full")
         q = int(params.get("quarter", 0)) % 4

@@ -2611,6 +2611,7 @@ const exportAs = (format) => guard("Export", async () => {
 });
 $("#btn-export").onclick = () => exportAs("tiff");
 $("#btn-export-jpeg").onclick = () => exportAs("jpeg");
+$("#btn-export-cineon").onclick = () => exportAs("cineon");
 $("#file").onchange = (e) => load(e.target.value);
 
 const compare = (on) => { if (S.comparing !== on) { S.comparing = on; render(); } };

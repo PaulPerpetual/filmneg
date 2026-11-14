@@ -38,6 +38,19 @@ for Pixelmator. **Export JPEG** writes `frame03_filmneg.jpg` (numbered the same
 way) at full size, converted to sRGB, quality 95: for sharing, the web and
 competitions.
 
+**Cineon log for a print-film look (Kodak 2383).** For grading like cinema
+does: scan the negative *uninverted and linear* (in FlexColor: original type
+positive/chrome, gamma 1.0, no auto levels, colour correction or sharpening,
+16-bit TIFF), open it in filmneg, crop and straighten, and press **Export
+Cineon**. It writes `frame03_filmneg_cineon.tif`: 16-bit Cineon log (film base
+at code 95, 0.002 density per step), without profile and without any colour
+edits or dust repair. In DaVinci Resolve, put a Kodak 2383 print-film LUT
+(e.g. *Film Looks → Rec709 Kodak 2383 D65*) on the node; it expects Cineon
+log. The film base is found automatically from the clearest film in the scan
+(keep a little of the edge between frames in it), or set `"base"` in the
+sidecar. A scanner's filters aren't a printing densitometer's, so the colour
+is close to a lab's Cineon scan, not identical.
+
 **Reopening an export.** Every export carries the settings it was made with
 (inside the file). The file menu lists exports under *Exports*; picking one
 (or running `filmneg frame03_filmneg-2.tif`) opens the original scan with

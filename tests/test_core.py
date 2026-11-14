@@ -375,3 +375,22 @@ def test_reopening_an_export_restores_its_settings(tmp_path):
         assert doc["versions"][0]["name"].startswith("Before reopening")  # the scan's own edit is kept
     assert len(doc["samples"]) == 1
 
+
+
+def test_cineon_from_a_raw_negative(tmp_path):
+    from filmneg import cineon, server
+    import tifffile
+    base = np.array([0.8, 0.5, 0.25], np.float32)        # orange mask, linear transmittance
+    neg = np.tile(base, (200, 300, 1))
+    neg[50:150, 100:200] = base * 10 ** -0.7               # a grey card 0.7 density above the base
+    imageio.save_tiff16(tmp_path / "n.tif", neg)
+    s = server.Session(tmp_path)
+    s.load("n.tif")
+    p = pipeline.default_params() | {"crop": [0, 0, 1, 1]}
+    path = s.export(p, "cineon")
+    assert path.endswith("n_filmneg_cineon.tif")
+    code = tifffile.imread(path).astype(np.float64) / 65535 * 1023
+    assert np.allclose(code[10, 10], 95, atol=1)            # film base -> Cineon black
+    assert np.allclose(code[100, 150], 445, atol=1)         # 95 + 0.7 / 0.002
+    assert s.files() == ["n.tif"]                           # not listed as a scan
+    assert np.allclose(cineon.estimate_base(neg), base, atol=1e-3)
