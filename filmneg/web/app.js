@@ -515,7 +515,8 @@ function turn(d) {
   S.params.quarter = (((S.params.quarter || 0) + d) % 4 + 4) % 4;
   applyQuarter(); commit();
 }
-$$("[data-quarter]").forEach((b) => (b.onclick = () => turn(+b.dataset.quarter)));
+// blur: a button left focused would turn again on Space or Return
+$$("[data-quarter]").forEach((b) => (b.onclick = () => { b.blur(); turn(+b.dataset.quarter); }));
 
 function toScan(ev) {
   const b = overlay.getBoundingClientRect(), r = fitRect(), c = shownBox();
@@ -2605,6 +2606,7 @@ $("#btn-reset").onclick = () => guard("Reset", async () => {
 });
 const exportAs = (format) => guard("Export", async () => {
   const r = await api("export", { params: S.params, samples: S.samples, versions: S.versions || [], history: [], format });
+  S.doc.exports = r.exports; fillFiles(S.doc);
   status("Exported " + r.path.split("/").pop() + " (earlier exports are kept)", 8000);
 });
 $("#btn-export").onclick = () => exportAs("tiff");
@@ -2655,12 +2657,16 @@ window.addEventListener("wheel", (ev) => { if (ev.ctrlKey) ev.preventDefault(); 
 document.addEventListener("gesturestart", (ev) => ev.preventDefault());
 
 // ---------------------------------------------------------------- start
+function fillFiles(d) {
+  $("#file").innerHTML = d.files.map((f) => `<option${f === S.doc.name ? " selected" : ""}>${f}</option>`).join("")
+    + ((d.exports || []).length ? `<optgroup label="Exports: reopen with their settings">${d.exports.map((f) => `<option value="${f}">${f}</option>`).join("")}</optgroup>` : "");
+}
 async function load(name) {
   const d = await api("load", { name });
   S.doc = d; S.params = d.params; S.samples = (d.samples || []).map(({ zone, ...s }) => ({ ...s, kind: s.kind === "skin" ? "skin" : "measure" }));  // zones and Balance roles are gone
   S.dust = d.dust; S.dustSel = null; S.dustVer = (S.dustVer || 0) + 1; S.versions = d.versions || []; S.undo = []; S.redo = []; S.sel = null; S.readings = [];
   S.lastCommitted = snapshot();
-  $("#file").innerHTML = d.files.map((f) => `<option${f === d.name ? " selected" : ""}>${f}</option>`).join("");
+  fillFiles(d);
   LIGHT_PRESETS = d.light_presets; ZONES = d.zones || [];
   $("#light-preset").innerHTML = Object.keys(LIGHT_PRESETS).sort((a, b) => LIGHT_PRESETS[a] - LIGHT_PRESETS[b])
     .map((k) => `<option value="${k}">${PRESET_NAMES[k] || k}</option>`).join("") + `<option value="custom" disabled>Custom</option>`;
@@ -2668,7 +2674,10 @@ async function load(name) {
   document.title = d.name + " · filmneg";
   S.view = { scale: 1, cx: 0.5, cy: 0.5 }; detail = null; S.levelHist = null; S.levelHistKey = null;
   syncControls(); setCurve(S.curve); setColourCurve(S.colourCurve); setLevelCh(S.levelCh); renderVersions(); setTool("probe"); renderPoints(); refreshReport();
-  status(`${d.name} · ${d.width}×${d.height} · ${d.profile || "no profile, assuming sRGB"} · preview in ${DISPLAY === "p3" ? "Display P3" : "sRGB"}`, 6000);
+  if (d.reopened) status(d.reopened_settings
+    ? `${d.name} reopened with the settings of ${d.reopened.split("/").pop()}`
+    : `${d.reopened.split("/").pop()} has no filmneg settings inside (saved by another app?): ${d.name} opened with its own`, 8000);
+  else status(`${d.name} · ${d.width}×${d.height} · ${d.profile || "no profile, assuming sRGB"} · preview in ${DISPLAY === "p3" ? "Display P3" : "sRGB"}`, 6000);
   render();
 }
 

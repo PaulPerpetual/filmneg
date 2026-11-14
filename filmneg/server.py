@@ -5,7 +5,9 @@ Run with `filmneg path/to/scan.tif` or `filmneg path/to/folder`.
 import argparse
 import base64
 import json
+import re
 import threading
+import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -29,6 +31,26 @@ def sidecar_path(path: Path):
     return path.with_name(path.name + ".filmneg.json")
 
 
+EXPORT_STEM = re.compile(r"^(.+)_filmneg(?:-\d+)?$")  # frame03_filmneg, frame03_filmneg-2
+
+
+def export_source(path: Path):
+    """The scan an export was made from, and the settings it was exported with
+    (stored inside the export; None if an app like Pixelmator saved over it)."""
+    m = EXPORT_STEM.match(path.stem)
+    if not m:
+        return None, None
+    settings = imageio.read_settings(path)
+    names = [settings["source"]] if settings and settings.get("source") else []
+    names += [p.name for p in sorted(path.parent.glob(m.group(1) + ".*"))
+              if p.suffix.lower() in SCAN_EXT and not EXPORT_STEM.match(p.stem)]
+    for n in names:
+        src = path.parent / Path(n).name
+        if src.is_file():
+            return src, settings
+    return None, settings
+
+
 class Session:
     def __init__(self, root: Path):
         self.root = root
@@ -39,9 +61,10 @@ class Session:
         self._patches = {}  # size -> {spot id: repairs at that size}
         self.progress = None  # {"label", "frac"} while a long task runs, for the browser's pie
 
-    def files(self, depth=3, limit=3000):
+    def files(self, depth=3, limit=3000, exports=False):
         """Scans in the folder and its subfolders (e.g. one per roll), as relative
-        paths. Hidden folders and exports (_filmneg) are left out."""
+        paths. Hidden folders are left out, and so are exports (_filmneg), unless
+        exports=True: then only the exported TIFFs and JPEGs are listed."""
         folder = self.root if self.root.is_dir() else self.root.parent
         out = []
 
@@ -56,7 +79,9 @@ class Session:
                 if p.is_dir():
                     if level < depth:
                         walk(p, level + 1)
-                elif p.suffix.lower() in SCAN_EXT and "_filmneg" not in p.stem:
+                elif p.suffix.lower() in SCAN_EXT and "_filmneg" not in p.stem and not exports:
+                    out.append(p.relative_to(folder).as_posix())
+                elif exports and p.suffix.lower() in SCAN_EXT and EXPORT_STEM.match(p.stem):
                     out.append(p.relative_to(folder).as_posix())
 
         walk(folder, 0)
@@ -67,6 +92,12 @@ class Session:
 
     def load(self, name):
         path = self.folder() / name
+        reopened, settings = None, None
+        if EXPORT_STEM.match(path.stem):  # an export: open its scan, with the settings it was exported with
+            src, settings = export_source(path)
+            if src is not None:
+                reopened, path = name, src
+                name = src.relative_to(self.folder()).as_posix()
         self.scan = imageio.load(path)
         self._nr_cache, self._patches = {}, {}
         self.proxies = {
@@ -89,11 +120,25 @@ class Session:
             params["black"], params["white"] = analysis.auto_levels(
                 self.proxies["preview"], params, self.scan.space)
             doc = {"params": params, "samples": [], "history": []}
+        if reopened and settings and settings.get("params"):
+            params = pipeline.normalize(settings["params"])
+            if json.dumps(params, sort_keys=True) != json.dumps(doc["params"], sort_keys=True):
+                # the scan was edited since: keep that as a version, nothing is lost
+                doc.setdefault("versions", []).append({
+                    "name": "Before reopening " + Path(reopened).name,
+                    "time": int(time.time() * 1000), "params": doc["params"]})
+            doc["params"], doc["samples"] = params, settings.get("samples", [])
+            if "dust" in settings:
+                doc["dust"] = settings["dust"]
         self.dust = {"spots": [], "threshold": 0.6, "repair": True, "size": [2, 150], **doc.get("dust", {})}
+        if reopened and settings:
+            self.save(doc)
         h, w = self.scan.rgb.shape[:2]
         doc["dust"] = self.dust_view(doc["params"])
         doc.update(name=name, width=w, height=h, profile=self.scan.profile_name,
                    space=self.scan.space.name, files=self.files(),
+                   exports=self.files(exports=True), reopened=reopened,
+                   reopened_settings=bool(settings and settings.get("params")),
                    light_presets=analysis.LIGHT_PRESETS, zones=analysis.ZONES)
         return doc
 
@@ -331,19 +376,22 @@ class Session:
         side.write_text(json.dumps(keep, indent=1))
         return str(side)
 
-    def export(self, params, fmt="tiff"):
+    def export(self, params, fmt="tiff", samples=None):
         self.task("Exporting", 0.1)
         out = self.render(params, size="full")
         q = int(params.get("quarter", 0)) % 4
         if q:
             out = np.ascontiguousarray(np.rot90(out, -q))  # clockwise
         self.task("Exporting", 0.9)
+        # the settings go inside the export, so reopening it in filmneg picks up the edit
+        settings = {"filmneg": 1, "source": self.scan.path.name, "params": params,
+                    "samples": samples or [], "dust": self.dust}
         if fmt == "jpeg":  # for sharing and competitions: full size, sRGB, high quality
             path = export_path(self.scan.path, ".jpg")
-            path.write_bytes(imageio.to_jpeg(out, self.scan.space, 95))
+            path.write_bytes(imageio.to_jpeg(out, self.scan.space, 95, settings=settings))
         else:
             path = export_path(self.scan.path)
-            imageio.save_tiff16(path, out, self.scan.icc)
+            imageio.save_tiff16(path, out, self.scan.icc, settings=settings)
         self.task("", 1)
         return str(path)
 
@@ -483,7 +531,8 @@ def make_handler(session: Session):
             return {"path": s.save(body)}
         if route == "export":
             s.save(body)
-            return {"path": s.export(p, body.get("format", "tiff"))}
+            path = s.export(p, body.get("format", "tiff"), body.get("samples"))
+            return {"path": path, "exports": s.files(exports=True)}
         raise KeyError(route)
 
     class Handler(BaseHTTPRequestHandler):

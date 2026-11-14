@@ -53,6 +53,11 @@ def auto_levels(rgb, params, space: RGBSpace, lo=0.05, hi=99.9):
 
     Values the scanner already clipped (exactly 0 or 1) are ignored, so they
     don't pull the percentiles.
+
+    For a positive scan, the white points only balance the channels against each
+    other: the brightest channel's white stays where the scanner put it, so Auto
+    doesn't brighten the picture (the scanner's exposure is kept; a frame
+    without a real white would otherwise be stretched until it looks overexposed).
     """
     p = dict(params, black=[0.0] * 3, white=[1.0] * 3)
     lin = to_working_linear(crop(rgb, params["crop"]), p, space).reshape(-1, 3)
@@ -63,6 +68,9 @@ def auto_levels(rgb, params, space: RGBSpace, lo=0.05, hi=99.9):
         b, w = np.percentile(v, [lo, hi])
         black.append(float(b))
         white.append(float(max(w, b + 1e-3)))
+    if params["mode"] == "positive":
+        top = max(white)
+        white = [float(max(w / top, b + 1e-3)) for b, w in zip(black, white)]
     return black, white
 
 

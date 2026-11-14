@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import numpy as np
 
 from filmneg import analysis, curves, imageio, pipeline
@@ -353,3 +355,29 @@ def test_file_menu_lists_subfolders(tmp_path):
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         imageio.save_tiff16(tmp_path / rel, img, b"\\x00" * 128)
     assert server.Session(tmp_path).files() == ["a.tif", "roll 12/b.tif"]
+
+
+def test_reopening_an_export_restores_its_settings(tmp_path):
+    from filmneg import server
+    img = np.clip(0.4 + np.random.default_rng(3).normal(0, 0.05, (200, 300, 3)), 0, 1).astype(np.float32)
+    imageio.save_tiff16(tmp_path / "frame 03.tif", img, b"\x00" * 128)
+    s = server.Session(tmp_path)
+    s.load("frame 03.tif")
+    p = pipeline.default_params() | {"crop": [0, 0, 1, 1], "exposure": 0.5, "quarter": 1}
+    tif = s.export(p, samples=[{"x": 0.5, "y": 0.5, "r": 0, "kind": "measure"}])
+    jpg = s.export(p, "jpeg", samples=[{"x": 0.5, "y": 0.5, "r": 0, "kind": "measure"}])
+    assert s.files() == ["frame 03.tif"]
+    assert s.files(exports=True) == ["frame 03_filmneg.jpg", "frame 03_filmneg.tif"]
+    for exp in (tif, jpg):
+        doc = server.Session(tmp_path).load(Path(exp).name)
+        assert doc["name"] == "frame 03.tif" and doc["reopened"] == Path(exp).name
+        assert doc["params"]["exposure"] == 0.5 and doc["params"]["quarter"] == 1
+        assert doc["versions"][0]["name"].startswith("Before reopening")  # the scan's own edit is kept
+    assert len(doc["samples"]) == 1
+
+
+def test_auto_levels_keep_the_scanners_brightness():
+    rgb = np.stack([np.linspace(0.05, 0.6, 1000)] * 3, axis=1).reshape(1000, 1, 3).astype(np.float32)
+    p = pipeline.default_params() | {"crop": [0, 0, 1, 1]}
+    _, white = analysis.auto_levels(rgb, p, ADOBE_RGB)
+    assert max(white) == 1.0  # a dull frame is not stretched until it looks overexposed

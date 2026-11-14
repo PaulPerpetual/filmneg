@@ -38,10 +38,19 @@ for Pixelmator. **Export JPEG** writes `frame03_filmneg.jpg` (numbered the same
 way) at full size, converted to sRGB, quality 95: for sharing, the web and
 competitions.
 
+**Reopening an export.** Every export carries the settings it was made with
+(inside the file). The file menu lists exports under *Exports*; picking one
+(or running `filmneg frame03_filmneg-2.tif`) opens the original scan with
+exactly those settings, so you carry on editing from the full 16-bit scan, not
+from the export. If you had changed the scan since, that state is kept as a
+version called "Before reopening …". An export that another app saved over
+(e.g. Pixelmator) has lost the settings: the scan then opens as it is.
+
 ### A good order of work
 
 1. **Auto** sets each channel's black and white point (crop is detected on first open; Reset in crop mode re-detects it)
-   from the histogram. It runs by itself the first time you open a scan.
+   from the histogram. It balances the channels but keeps the brightness the
+   scanner gave the picture (it doesn't stretch a dull frame up to white). It runs by itself the first time you open a scan.
 2. Set **Light** (its own panel, right above Levels): what neutral means.
    Pure grey, or keeping the light the picture was taken in (shade, daylight,
    golden hour, tungsten); **Warmth** sets anything in between, **Tint** leans

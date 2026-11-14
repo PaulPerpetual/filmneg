@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import io
+import json
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -54,10 +55,40 @@ def load(path) -> Scan:
     return Scan(path, rgb, icc, space_from_profile_name(name), name)
 
 
-def save_tiff16(path, rgb, icc=None):
+def save_tiff16(path, rgb, icc=None, settings=None):
+    """settings (filmneg's edit, as JSON) go in the ImageDescription tag."""
     data = np.round(np.clip(rgb, 0, 1) * 65535).astype(np.uint16)
     extratags = [(34675, 7, len(icc), icc, True)] if icc else []
-    tifffile.imwrite(path, data, photometric="rgb", extratags=extratags)
+    desc = json.dumps(settings, default=_plain) if settings else None
+    tifffile.imwrite(path, data, photometric="rgb", extratags=extratags,
+                     description=desc, metadata=None)
+
+
+def read_settings(path):
+    """filmneg's settings stored inside an export, or None."""
+    path = Path(path)
+    try:
+        if path.suffix.lower() in (".tif", ".tiff"):
+            with tifffile.TiffFile(path) as tif:
+                tag = tif.pages[0].tags.get("ImageDescription")
+                text = tag.value if tag is not None else None
+        else:
+            with Image.open(path) as im:
+                text = im.info.get("comment")
+        if isinstance(text, bytes):
+            text = text.decode("utf-8")
+        doc = json.loads(text) if text else None
+    except (OSError, ValueError):
+        return None
+    return doc if isinstance(doc, dict) and doc.get("filmneg") else None
+
+
+def _plain(o):
+    if isinstance(o, np.generic):
+        return o.item()
+    if isinstance(o, np.ndarray):
+        return o.tolist()
+    raise TypeError(type(o))
 
 
 def downsample(rgb, long_side):
@@ -124,7 +155,7 @@ def to_srgb(rgb, space: RGBSpace):
     return to_display(rgb, space, SRGB)
 
 
-def to_jpeg(rgb, space: RGBSpace | None = None, quality=90, display="srgb"):
+def to_jpeg(rgb, space: RGBSpace | None = None, quality=90, display="srgb", settings=None):
     """Preview JPEG, already converted to the display space (sRGB, or Display P3
     on wide-gamut Macs, so saturated colours aren't clipped to sRGB) and tagged as
     such. Browsers then show it right however they handle profiles."""
@@ -133,5 +164,6 @@ def to_jpeg(rgb, space: RGBSpace | None = None, quality=90, display="srgb"):
         rgb = to_display(rgb, space, disp)
     buf = io.BytesIO()
     im = Image.fromarray(np.round(np.clip(rgb, 0, 1) * 255).astype(np.uint8))
-    im.save(buf, "JPEG", quality=quality, icc_profile=icc)
+    extra = {"comment": json.dumps(settings, default=_plain)} if settings else {}
+    im.save(buf, "JPEG", quality=quality, icc_profile=icc, **extra)
     return buf.getvalue()
