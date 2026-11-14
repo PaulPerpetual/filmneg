@@ -49,8 +49,7 @@ version called "Before reopening …". An export that another app saved over
 ### A good order of work
 
 1. **Auto** sets each channel's black and white point (crop is detected on first open; Reset in crop mode re-detects it)
-   from the histogram. It balances the channels but keeps the brightness the
-   scanner gave the picture (it doesn't stretch a dull frame up to white). It runs by itself the first time you open a scan.
+   from the histogram. It runs by itself the first time you open a scan.
 2. Set **Light** (its own panel, right above Levels): what neutral means.
    Pure grey, or keeping the light the picture was taken in (shade, daylight,
    golden hour, tungsten); **Warmth** sets anything in between, **Tint** leans

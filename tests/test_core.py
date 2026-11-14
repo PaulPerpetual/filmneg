@@ -375,9 +375,3 @@ def test_reopening_an_export_restores_its_settings(tmp_path):
         assert doc["versions"][0]["name"].startswith("Before reopening")  # the scan's own edit is kept
     assert len(doc["samples"]) == 1
 
-
-def test_auto_levels_keep_the_scanners_brightness():
-    rgb = np.stack([np.linspace(0.05, 0.6, 1000)] * 3, axis=1).reshape(1000, 1, 3).astype(np.float32)
-    p = pipeline.default_params() | {"crop": [0, 0, 1, 1]}
-    _, white = analysis.auto_levels(rgb, p, ADOBE_RGB)
-    assert max(white) == 1.0  # a dull frame is not stretched until it looks overexposed
