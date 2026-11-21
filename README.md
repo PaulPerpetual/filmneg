@@ -20,6 +20,19 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install -e .
 ```
 
+### As a Mac app
+
+```sh
+./make-mac-app.sh            # once, in the filmneg folder after pip install -e .
+```
+
+puts **filmneg.app** on your Desktop (`./make-mac-app.sh /Applications` puts
+it there instead); drag it to the Dock. Opening it asks for a folder of scans
+(it remembers the last one); dropping a folder or a TIFF on its icon opens
+that. The browser opens by itself. Opening it again with another folder
+stops the filmneg that was running. The app uses this folder's code, so
+`git pull` updates it too.
+
 ## Use
 
 ```sh
