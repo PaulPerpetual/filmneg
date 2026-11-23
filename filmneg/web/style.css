@@ -297,3 +297,19 @@ aside input.track-skin::-moz-range-track { background: linear-gradient(90deg, #b
 /* the view turns for 90° rotations; the canvases inside keep the unrotated frame */
 #stage { position: absolute; left: 50%; top: 50%; width: 100%; height: 100%; transform: translate(-50%, -50%); }
 .row .spacer { flex: 1; }
+
+/* browser: all scans as thumbnails */
+#browser { position: fixed; inset: 0; background: var(--bg); z-index: 50; display: flex; flex-direction: column; }
+#browser[hidden] { display: none; }
+.browser-head { display: flex; gap: 12px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.browser-head #browser-close { margin-left: auto; }
+#browser-grid { flex: 1; overflow: auto; padding: 12px; }
+#browser-grid h4 { margin: 14px 0 6px; font-weight: 500; color: var(--muted); }
+#browser-grid .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+#browser-grid figure { margin: 0; cursor: pointer; border-radius: 5px; padding: 6px; border: 1px solid transparent; }
+#browser-grid figure:hover { background: #333; }
+#browser-grid figure.current { border-color: var(--accent); }
+#browser-grid .pic { aspect-ratio: 3 / 2; display: flex; align-items: center; justify-content: center; background: #262626; border-radius: 3px; overflow: hidden; }
+#browser-grid img { max-width: 100%; max-height: 100%; display: block; }
+#browser-grid figcaption { font-size: 12px; color: var(--muted); margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#preset-list { flex: 1; min-width: 0; }

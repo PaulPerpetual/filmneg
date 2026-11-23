@@ -375,3 +375,26 @@ def test_reopening_an_export_restores_its_settings(tmp_path):
         assert doc["versions"][0]["name"].startswith("Before reopening")  # the scan's own edit is kept
     assert len(doc["samples"]) == 1
 
+
+
+def test_presets_average_and_roundtrip(tmp_path, monkeypatch):
+    from filmneg import presets
+    monkeypatch.setenv("FILMNEG_PRESETS", str(tmp_path))
+    a = {"exposure": 0.2, "crop": [0, 0, 1, 1], "curves": {"warmth": [0.0, 0.02]}, "light": {"name": "daylight"}}
+    b = {"exposure": 0.4, "crop": [0.1, 0, 1, 1], "curves": {"warmth": [0.02, 0.04]}, "light": {"name": "daylight"}}
+    avg = presets.average([presets.settings_of(a), presets.settings_of(b)])
+    assert avg["exposure"] == 0.30000000000000004 or abs(avg["exposure"] - 0.3) < 1e-9
+    assert avg["curves"]["warmth"] == [0.01, 0.03] and avg["light"]["name"] == "daylight"
+    assert "crop" not in avg                              # frame-only values stay with the frame
+    presets.save("Vision3 250D", avg)
+    assert presets.names() == ["Vision3 250D"] and presets.load("Vision3 250D") == avg
+
+
+def test_thumbnail_is_cached_and_small(tmp_path):
+    from filmneg import server
+    img = np.clip(0.4 + np.random.default_rng(4).normal(0, 0.05, (900, 1400, 3)), 0, 1).astype(np.float32)
+    imageio.save_tiff16(tmp_path / "a.tif", img)
+    jpg = server.thumbnail(tmp_path, "a.tif")
+    assert jpg[:2] == b"\xff\xd8" and len(list((tmp_path / ".filmneg-thumbs").iterdir())) == 1
+    assert server.thumbnail(tmp_path, "a.tif") == jpg
+    assert server.Session(tmp_path).files() == ["a.tif"]  # the cache folder is hidden

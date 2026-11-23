@@ -8,6 +8,7 @@
 </head>
 <body>
 <header>
+  <button id="btn-browse" title="All scans as small pictures, to pick one to open (B)">Browse</button>
   <select id="file" title="Scans in this folder"></select>
   <div class="group">
     <button id="btn-auto" title="Set each channel's black and white point from the histogram of the cropped picture (the crop itself stays; Reset in crop mode re-detects it)">Auto</button>
@@ -226,6 +227,7 @@
         </select>
       </div>
       <canvas id="colour-by-tone" class="curve" width="560" height="220"></canvas>
+      <div class="slider compact"><label>Shift</label><input id="shape-shift" class="mid" type="range" min="-30" max="30" step="0.5" title="The whole curve up or down, the same at every brightness: an overall colour cast. Right: yellow / magenta, left: blue / green. Double-click to take the shift out"><span class="num ro" id="shape-shift-num"></span></div>
       <div class="slider compact"><label>Tilt</label><input id="shape-tilt" class="mid" type="range" min="-30" max="30" step="0.5" title="Shadows against highlights, in a straight line: the usual film crossover. Right: highlights move up (yellow / magenta), shadows down. Double-click to take the tilt out"><span class="num ro" id="shape-tilt-num"></span></div>
       <div class="slider compact"><label>Bend</label><input id="shape-bend" class="mid" type="range" min="-30" max="30" step="0.5" title="The midtones against both ends, in one soft bend. Right: midtones move up (yellow / magenta). Double-click to take the bend out"><span class="num ro" id="shape-bend-num"></span></div>
       <div class="row">
@@ -245,18 +247,20 @@
     </div>
 
     <div class="panel" id="scope-panel">
-      <h3>Vectorscope <button class="switch" data-scope-power role="switch" aria-checked="true" title="Turn the scope off (it only shows, it doesn't change the picture)"><i></i></button></h3>
-      <div class="scope-head"><span class="tabs" id="scope-band" title="Show all pixels, or only the shadows, midtones or highlights: a cast that changes with brightness shows as the cloud moving"><button data-band="all" class="active">All</button><button data-band="0">Shadows</button><button data-band="1">Mids</button><button data-band="2">Highlights</button></span>
-        <select id="scope-zoom" title="Magnify the middle of the scope">
-          <option value="1">1×</option><option value="2" selected>2×</option><option value="4">4×</option>
-        </select></div>
-      <canvas id="scope" width="440" height="440"></canvas>
+      <h3>Colour wheels</h3>
       <div class="wheels">
         <div><canvas id="wheel-shadows" width="180" height="180" title="Colour balance of the shadows: drag the dot towards a colour (⌥ finer), double-click to centre"></canvas><label>Shadows</label><span id="wheel-shadows-num" class="num ro"></span></div>
         <div><canvas id="wheel-midtones" width="180" height="180" title="Colour balance of the midtones: drag the dot towards a colour (⌥ finer), double-click to centre"></canvas><label>Midtones</label><span id="wheel-midtones-num" class="num ro"></span></div>
         <div><canvas id="wheel-highlights" width="180" height="180" title="Colour balance of the highlights: drag the dot towards a colour (⌥ finer), double-click to centre"></canvas><label>Highlights</label><span id="wheel-highlights-num" class="num ro"></span></div>
       </div>
       <div class="muted small">The wheels are a colour balance, like DaVinci's: they bend the Colour by tone curves at that brightness (brightness itself stays).</div>
+    </div>
+
+    <div class="panel" id="presets-panel">
+      <h3>Presets</h3>
+      <div class="row"><select id="preset-list" title="Saved adjustments, e.g. a starting point for a film stock"></select><button id="btn-preset-apply" title="Put this preset's adjustments on this frame (crop, rotation and the frame's black/white points stay). Undo goes back">Apply</button></div>
+      <div class="row"><button id="btn-preset-save" title="Save this frame's adjustments as a preset (without crop, rotation and the frame's own black/white points)">Save current…</button><button id="btn-preset-average" title="Average the adjustments of every edited frame in this folder into one preset: a standard starting point for this film stock">Average roll…</button></div>
+      <div class="muted small" id="preset-folder"></div>
     </div>
 
     <div class="panel" id="versions-panel">
@@ -268,6 +272,10 @@
 
   </aside>
 </main>
+<div id="browser" hidden>
+  <div class="browser-head"><span id="browser-title">Scans</span><span class="muted small">Click a picture to open it · Esc closes</span><button id="browser-close">Close</button></div>
+  <div id="browser-grid"></div>
+</div>
 
 <script src="app.js"></script>
 </body>

@@ -55,6 +55,28 @@ def load(path) -> Scan:
     return Scan(path, rgb, icc, space_from_profile_name(name), name)
 
 
+def load_small(path, long_side):
+    """A scan, small, quickly: an uncompressed TIFF is read straight from disk
+    every few pixels instead of loading it all. Returns (rgb, space)."""
+    path = Path(path)
+    if path.suffix.lower() in (".tif", ".tiff"):
+        try:
+            with tifffile.TiffFile(path) as tif:
+                page = tif.pages[0]
+                tag = page.tags.get("InterColorProfile")
+                icc = bytes(tag.value) if tag is not None else None
+            data = tifffile.memmap(path, mode="r")
+            if data.ndim == 3 and data.shape[-1] >= 3:
+                f = max(1, int(max(data.shape[:2]) // long_side))
+                small = np.array(data[::f, ::f, :3])
+                scale = float(np.iinfo(small.dtype).max) if np.issubdtype(small.dtype, np.integer) else 1.0
+                return small.astype(np.float32) / scale, space_from_profile_name(_profile_name(icc))
+        except (ValueError, OSError, KeyError, TypeError):
+            pass  # compressed or unusual: read it the slow way
+    scan = load(path)
+    return downsample(scan.rgb, long_side), scan.space
+
+
 def save_tiff16(path, rgb, icc=None, settings=None):
     """settings (filmneg's edit, as JSON) go in the ImageDescription tag."""
     data = np.round(np.clip(rgb, 0, 1) * 65535).astype(np.uint16)

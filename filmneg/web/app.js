@@ -1466,20 +1466,6 @@ function hueDisc(size, alpha) {
   return (hueDisc.c[key] = c);
 }
 
-$$("#scope-band [data-band]").forEach((b) => (b.onclick = () => {
-  S.scopeBand = b.dataset.band;
-  $$("#scope-band [data-band]").forEach((x) => x.classList.toggle("active", x === b));
-  drawScope();
-}));
-$("[data-scope-power]").addEventListener("click", (ev) => {
-  ev.stopPropagation();  // the title click would fold the panel
-  const b = ev.currentTarget; S.scopeOff = !S.scopeOff;
-  b.setAttribute("aria-checked", String(!S.scopeOff));
-  $("#scope").hidden = S.scopeOff; $("#scope-band").hidden = S.scopeOff;
-  b.title = S.scopeOff ? "Turn the scope back on" : "Turn the scope off (it only shows, it doesn't change the picture)";
-  drawScope();
-});
-
 function drawScope() {
   if (!scopeCanvas || !previewPx || $("#scope-panel").classList.contains("collapsed") || S.scopeOff) return;
   const ctx = scopeCanvas.getContext("2d"), N = scopeCanvas.width, R = N / 2 - 10, cx = N / 2, cy = N / 2;
@@ -1604,7 +1590,6 @@ window.addEventListener("mousemove", (ev) => {
 });
 window.addEventListener("mouseup", () => { if (wheelDrag) { wheelDrag = null; commit(); endDrag(); } });
 
-$("#scope-zoom").onchange = (e) => { S.scopeZoom = +e.target.value; drawScope(); };
 
 // ---------------------------------------------------------------- curve panels
 // Two panels share this code: Curves (Light, R, G, B; output over input with the
@@ -2243,6 +2228,76 @@ $("#btn-paste-roll").onclick = () => {
   });
 };
 
+// ---------------------------------------------------------------- presets
+// Saved adjustments (JSON files in a folder you can see in Finder), e.g. a
+// standard starting point for a film stock: the same set Copy settings takes.
+async function loadPresets(select) {
+  const r = await api("presets", {});
+  $("#preset-list").innerHTML = r.names.length ? r.names.map((n) => `<option></option>`).join("") : `<option value="">No presets yet</option>`;
+  [...$("#preset-list").options].forEach((o, i) => { if (r.names.length) o.value = o.textContent = r.names[i]; });
+  if (select) $("#preset-list").value = select;
+  $("#btn-preset-apply").disabled = !r.names.length;
+  $("#preset-folder").textContent = "Saved in " + r.folder;
+}
+$("#btn-preset-apply").onclick = () => guard("Preset", async () => {
+  const name = $("#preset-list").value;
+  if (!name) return;
+  const r = await api("preset_load", { name });
+  S.params = { ...S.params, ...clone(r.settings) };
+  syncControls(); render(); drawCurve(); commit(); flash("version", "Preset " + name);
+});
+$("#btn-preset-save").onclick = () => {
+  const name = (prompt("Name of the preset (e.g. Vision3 250D daylight):", $("#preset-list").value || "") || "").trim();
+  if (!name) return;
+  guard("Save preset", async () => { await api("preset_save", { params: settingsOf(S.params), name }); await loadPresets(name); });
+};
+$("#btn-preset-average").onclick = () => {
+  const name = (prompt("Average every edited frame in this folder into a preset. Name (e.g. the film stock):", "") || "").trim();
+  if (!name) return;
+  guard("Average roll", async () => {
+    const r = await api("preset_average", { params: S.params, name });
+    await loadPresets(name);
+    status(`Preset “${name}”: the average of ${r.count} frame(s)`, 6000);
+  });
+};
+
+// ---------------------------------------------------------------- browser
+// Every scan as a small picture with its saved edit; made once and cached by
+// the server, loaded only as they scroll into view.
+function openBrowser() {
+  const grid = $("#browser-grid"), dir = (f) => f.slice(0, f.lastIndexOf("/") + 1);
+  const groups = {};
+  for (const f of S.doc.files) (groups[dir(f)] = groups[dir(f)] || []).push(f);
+  grid.innerHTML = "";
+  for (const [d, list] of Object.entries(groups)) {
+    if (Object.keys(groups).length > 1 || d) { const h = document.createElement("h4"); h.textContent = d.replace(/\/$/, "") || "This folder"; grid.appendChild(h); }
+    const tiles = document.createElement("div"); tiles.className = "tiles";
+    for (const f of list) {
+      const fig = document.createElement("figure");
+      fig.className = f === S.doc.name ? "current" : "";
+      fig.innerHTML = `<div class="pic"><img loading="lazy" alt=""></div><figcaption></figcaption>`;
+      fig.querySelector("img").src = "/api/thumb?name=" + encodeURIComponent(f);
+      fig.querySelector("figcaption").textContent = f.slice(d.length);
+      fig.title = f;
+      fig.onclick = () => { closeBrowser(); if (f !== S.doc.name) load(f); };
+      tiles.appendChild(fig);
+    }
+    grid.appendChild(tiles);
+  }
+  $("#browser-title").textContent = `${S.doc.files.length} scan${S.doc.files.length === 1 ? "" : "s"}`;
+  $("#browser").hidden = false;
+  const cur = grid.querySelector("figure.current");
+  if (cur) cur.scrollIntoView({ block: "center" });
+}
+function closeBrowser() { $("#browser").hidden = true; }
+$("#btn-browse").onclick = openBrowser;
+$("#browser-close").onclick = closeBrowser;
+window.addEventListener("keydown", (ev) => {
+  if ($("#browser").hidden) return;
+  if (ev.key === "Escape") { ev.preventDefault(); closeBrowser(); }
+  ev.stopImmediatePropagation();  // the editor's keys stay off while browsing
+}, true);
+
 // ---------------------------------------------------------------- versions (snapshots)
 function renderVersions() {
   const ul = $("#versions"), now = JSON.stringify(S.params);
@@ -2536,11 +2591,11 @@ function setCurve(c) {
   $$("#curve-tabs [data-curve]").forEach((b) => b.classList.toggle("active", b.dataset.curve === c));
   drawCurve(); renderZones();
 }
-// ---- Tilt / Bend: the straight and the gently bent part of the shown colour
+// ---- Shift / Tilt / Bend: the constant, the straight and the gently bent part of the shown colour
 // curve (a least-squares fit through its control values, in 0..255 steps).
 // They read the curve itself, so hand edits show up here and nothing is stored
 // twice; moving a slider adds or takes away only that part, the rest stays.
-const SHAPE = { tilt: CTRL_POS.map((u) => 2 * u - 1), bend: CTRL_POS.map((u) => 1 - (2 * u - 1) ** 2) };
+const SHAPE = { shift: CTRL_POS.map(() => 1), tilt: CTRL_POS.map((u) => 2 * u - 1), bend: CTRL_POS.map((u) => 1 - (2 * u - 1) ** 2) };
 function shapeOf(c) {
   const B = [CTRL_POS.map(() => 1), SHAPE.tilt, SHAPE.bend];
   const dot = (a, b) => a.reduce((s, v, i) => s + v * b[i], 0);
@@ -2548,18 +2603,18 @@ function shapeOf(c) {
   // 3×3 normal equations, by Cramer's rule
   const det = (M) => M[0][0] * (M[1][1] * M[2][2] - M[1][2] * M[2][1]) - M[0][1] * (M[1][0] * M[2][2] - M[1][2] * M[2][0]) + M[0][2] * (M[1][0] * M[2][1] - M[1][1] * M[2][0]);
   const D = det(A), col = (j) => det(A.map((r, i) => r.map((v, k) => (k === j ? y[i] : v))));
-  return { tilt: col(1) / D * 255, bend: col(2) / D * 255 };
+  return { shift: col(0) / D * 255, tilt: col(1) / D * 255, bend: col(2) / D * 255 };
 }
 function syncShape() {
   if (!S.params) return;
   const sh = shapeOf(S.params.curves[S.colourCurve]);
-  for (const k of ["tilt", "bend"]) {
+  for (const k of ["shift", "tilt", "bend"]) {
     const el = $(`#shape-${k}`);
     if (document.activeElement !== el || !S.dragging) el.value = sh[k];
     $(`#shape-${k}-num`).textContent = fmt(sh[k], 1) || "0";
   }
 }
-for (const k of ["tilt", "bend"]) {
+for (const k of ["shift", "tilt", "bend"]) {
   const el = $(`#shape-${k}`);
   const set = (v) => {
     const n = S.colourCurve, d = (v - shapeOf(S.params.curves[n])[k]) / 255;
@@ -2573,7 +2628,7 @@ for (const k of ["tilt", "bend"]) {
 
 function setColourCurve(c) {
   S.colourCurve = c;
-  for (const k of ["tilt", "bend"]) $(`#shape-${k}`).className = (c === "warmth" ? "track-warm" : "track-tint") + " mid";
+  for (const k of ["shift", "tilt", "bend"]) $(`#shape-${k}`).className = (c === "warmth" ? "track-warm" : "track-tint") + " mid";
   $$("#colour-tabs [data-curve]").forEach((b) => b.classList.toggle("active", b.dataset.curve === c));
   drawCurve();
 }
@@ -2630,6 +2685,7 @@ window.addEventListener("keydown", (ev) => {
     return;
   }
   if ((ev.metaKey || ev.ctrlKey) && (k === "[" || k === "]")) { ev.preventDefault(); turn(k === "]" ? 1 : -1); return; }
+  if (k === "b" && !ev.metaKey && !ev.ctrlKey && !ev.altKey) { openBrowser(); return; }
   if (ev.metaKey || ev.ctrlKey) return;
   if ((k === "backspace" || k === "delete") && S.hl) { ev.preventDefault(); deleteMark(S.hl); return; }
   if (k === "escape") {
@@ -2683,3 +2739,4 @@ async function load(name) {
 
 sizeCanvases();
 load(decodeURIComponent(location.hash.slice(1)) || null);
+loadPresets().catch(() => {});

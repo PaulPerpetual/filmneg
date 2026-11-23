@@ -98,6 +98,7 @@ version called "Before reopening …". An export that another app saved over
 | S | Skin point: click for one point, click and drag for an area (dust specks inside are ignored). Drag a point to move it; hover it and click to remove it (or press Delete) |
 | R | Crop & straighten: the sidebar shows angle, *Level by line* (draw along a horizon or wall edge), aspect ratio (6×7, 4×5, …), lens distortion and *Reset*. Drag the corners or edges to fine-tune, inside to move; a press outside the crop pulls the nearest edge there, ⇧-drag draws a new crop, dragging outside the picture rotates (⌥ finer). Leave with Done |
 | ⌘[ / ⌘] | Rotate 90° left / right (also the two rotate buttons in the toolbar and in Crop). The view turns; crop, points and dust stay where they are, and the export comes out turned. Not copied by Copy settings |
+| B | Browse: every scan as a small picture; click one to open it (Esc closes) |
 | D | Dust: find dust and hairs, review the ranked list, repair (see below) |
 | right-click | Background colour around the picture (white, mid grey, dark), fit |
 | \\ (hold) | Before: the scan as the scanner delivered it |
@@ -126,10 +127,11 @@ While you hover or drag these sliders, the bell they act with shows on the
 Colour by tone curve. The point's details sit at the top of the Points
 panel, right under the curves.
 
-### Tilt and Bend
+### Shift, Tilt and Bend
 
-Under the Colour by tone curve, **Tilt** and **Bend** show the straight and the
-gently bent part of the shown curve (Yellow/Blue or Magenta/Green), in 0–255
+Under the Colour by tone curve, **Shift** moves the whole curve up or down (an
+overall cast, the same at every brightness), **Tilt** and **Bend** show the
+straight and the gently bent part of the shown curve (Yellow/Blue or Magenta/Green), in 0–255
 steps. Film crossover is mostly a tilt (e.g. cool shadows, warm highlights),
 sometimes with one soft bend; a curve that waves up and down is usually
 fitted to things that aren't grey. Moving a slider adds or takes away only
@@ -137,7 +139,7 @@ that part, so your own edits stay; double-click takes it out. They read the
 curve itself, so they always match what you see.
 
 A good order: black and white points with the Levels eyedroppers (K, W), the
-grey one (N), then Tilt / Bend for what is left, R/G/B curves rarely, the
+grey one (N), then Shift / Tilt / Bend for what is left, R/G/B curves rarely, the
 Light curve for contrast.
 
 ### Zones
@@ -151,9 +153,9 @@ curve to put things where they belong is up to you; nothing is fitted.
 
 The switch in the title of Base, Levels, Curves and Colour by tone
 turns that panel's adjustments off for a moment, to see what it does. It isn't saved and
-doesn't touch the settings. The Vectorscope's switch just hides the scope. Dust has its own *Repair here* switch.
-The arrow next to it (also on Light, and on the Vectorscope, where it centres
-the colour wheels) **reverts** that panel to its defaults. ⌘Z brings it back.
+doesn't touch the settings. Dust has its own *Repair here* switch.
+The arrow next to it (also on Light, and on Colour wheels, where it centres
+them) **reverts** that panel to its defaults. ⌘Z brings it back.
 
 The numbers next to the Base sliders are fields: click one, then ↑/↓ steps
 by 0.1 and ←/→ by 0.01 (⇧ for ten times that), or type a value and press
@@ -234,22 +236,39 @@ smooth ground (sky, walls, skin) score high; bright details in busy texture
 - Spots are stored in the sidecar in unrotated scan coordinates, so they stay
   put when you change the crop or angle. The exported TIFF includes the repairs.
 
-### Vectorscope and colour wheels
+### Colour wheels
 
-The **Vectorscope** panel plots the colour of every pixel like DaVinci's: hue
-round the circle, saturation outwards, each pixel glowing in its own colour,
-faint colours behind to show which way is which, corner brackets for 75% red,
-yellow, green, cyan, blue, magenta and a skin tone line. **All / Shadows /
-Mids / Highlights** shows only pixels of that brightness: a cast that changes
-with brightness (film crossover) shows as the cloud moving off the centre in
-one of them. 2× (the default) or 4× magnify the middle, where
-most film colours live.
-
-Under it, three **colour wheels** (Shadows, Midtones, Highlights) are a
+Three **colour wheels** (Shadows, Midtones, Highlights) are a
 classic colour balance: drag the dot towards a colour (⌥ finer), double-click
 to centre it. They are another handle on the Colour by tone curves: the dot
 shows the curves' warmth and tint at that brightness, and dragging bends the
 curves there, so brightness stays where it is.
+
+### Does shifting colour change brightness?
+
+No, by design: Shift colour, Correct just here, Shift / Tilt / Bend and the
+wheels move colour only, and the brightness (luma) of every pixel is put back
+where it was. Two things can still change it: a pixel already close to white
+or black can't move all its channels, so a strong shift there clips; and
+Levels, the eyedroppers and the R / G / B curves work per channel, so they
+change brightness and colour together. Set brightness and contrast with Base
+and the Light curve, colour with the colour tools.
+
+### Presets
+
+Save the adjustments of a frame as a **preset** (*Save current…*) and put them
+on another frame with *Apply*: the same set Copy settings takes, without
+crop, rotation and the frame's own black/white points. **Average roll…** makes
+one preset from every edited frame in this folder, averaging each slider and
+each curve: a standard starting point for a film stock. Presets are JSON files
+in *Documents/filmneg presets*, so you can back them up or share them.
+
+### Browse
+
+**Browse** (B) shows every scan in the folder and its subfolders as a small
+picture with its edit; click one to open it. The pictures are made once, in
+the background, and kept in a hidden `.filmneg-thumbs` folder, so the second
+time they appear at once; working on a picture never waits for them.
 
 ### Curves and Colour by tone
 

@@ -4,6 +4,7 @@ Run with `filmneg path/to/scan.tif` or `filmneg path/to/folder`.
 """
 import argparse
 import base64
+import hashlib
 import json
 import re
 import threading
@@ -11,10 +12,11 @@ import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlparse
 
 import numpy as np
 
-from . import analysis, color, curves, dust, imageio, pipeline
+from . import analysis, color, curves, dust, imageio, pipeline, presets
 
 WEB = Path(__file__).parent / "web"
 PREVIEW = 1600
@@ -396,6 +398,46 @@ class Session:
         return str(path)
 
 
+THUMB_SIZE = 360
+_thumb_lock = threading.Lock()  # one at a time: big scans need a lot of memory
+
+
+def thumbnail(folder: Path, name: str) -> bytes:
+    """A small JPEG of a scan with its saved edit (colour, crop and rotation; no
+    dust repair), for the browser. Cached in a hidden .filmneg-thumbs folder,
+    made again when the scan or its edit changes."""
+    path = (folder / name).resolve()
+    if folder.resolve() not in path.parents or not path.is_file():
+        raise FileNotFoundError(name)
+    side = sidecar_path(path)
+    stamp = f"{name}|{path.stat().st_mtime}|{side.stat().st_mtime if side.exists() else 0}|{THUMB_SIZE}"
+    cache = folder / ".filmneg-thumbs" / (hashlib.sha1(stamp.encode()).hexdigest()[:20] + ".jpg")
+    if cache.exists():
+        return cache.read_bytes()
+    with _thumb_lock:
+        rgb, space = imageio.load_small(path, THUMB_SIZE * 2)
+        params = None
+        if side.exists():
+            try:
+                params = pipeline.normalize(json.loads(side.read_text()).get("params"))
+            except (ValueError, KeyError, TypeError):
+                params = None
+        if params:
+            rgb = pipeline.crop(rgb, params["crop"])
+            rgb = pipeline.render_pixels(rgb, params, space)
+            q = int(params.get("quarter", 0)) % 4
+            if q:
+                rgb = np.ascontiguousarray(np.rot90(rgb, -q))
+        rgb = imageio.downsample(rgb, THUMB_SIZE)
+        data = imageio.to_jpeg(rgb, space, 82)
+    try:
+        cache.parent.mkdir(exist_ok=True)
+        cache.write_bytes(data)
+    except OSError:
+        pass
+    return data
+
+
 def export_path(scan: Path, ext=".tif") -> Path:
     """frame03_filmneg.tif, then frame03_filmneg-2.tif, -3, …: never overwrites an earlier export."""
     path, n = scan.with_name(scan.stem + "_filmneg" + ext), 1
@@ -527,6 +569,28 @@ def make_handler(session: Session):
             return s.dust_view(p)
         if route == "dust_mask":
             return {"path": s.dust_mask(p)}
+        if route == "presets":
+            return {"names": presets.names(), "folder": str(presets.folder())}
+        if route == "preset_load":
+            return {"settings": presets.load(body["name"])}
+        if route == "preset_save":
+            presets.save(body["name"], p)
+            return {"names": presets.names()}
+        if route == "preset_average":
+            # the average of every edited frame in this roll (the open frame's folder)
+            here = s.scan.path.parent
+            got, frames = [], []
+            for f in s.files():
+                path = s.folder() / f
+                side = sidecar_path(path)
+                if path.parent == here and side.exists():
+                    got.append(presets.settings_of(pipeline.normalize(json.loads(side.read_text()).get("params"))))
+                    frames.append(f)
+            if not got:
+                raise ValueError("no edited frames in this folder yet")
+            avg = presets.average(got)
+            presets.save(body["name"], avg, frames)
+            return {"names": presets.names(), "count": len(got), "settings": avg}
         if route == "save":
             return {"path": s.save(body)}
         if route == "export":
@@ -557,6 +621,12 @@ def make_handler(session: Session):
             self.wfile.write(data)
 
         def do_GET(self):
+            if self.path.startswith("/api/thumb"):  # made without the session lock: browsing stays quick
+                try:
+                    name = parse_qs(urlparse(self.path).query).get("name", [""])[0]
+                    return self._send(200, thumbnail(session.folder(), name), "image/jpeg")
+                except Exception as e:  # a broken file shows as an empty tile
+                    return self._send(404, str(e).encode(), "text/plain; charset=utf-8")
             if self.path.startswith("/api/progress"):  # answered without the lock, while a task runs
                 return self._send(200, json.dumps(session.progress).encode(), "application/json")
             name = self.path.split("?")[0].lstrip("/") or "index.html"
