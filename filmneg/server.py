@@ -16,7 +16,7 @@ from urllib.parse import parse_qs, urlparse
 
 import numpy as np
 
-from . import analysis, color, curves, dust, imageio, pipeline, presets
+from . import analysis, color, curves, dust, imageio, pipeline, presets, selective
 
 WEB = Path(__file__).parent / "web"
 PREVIEW = 1600
@@ -494,6 +494,15 @@ def make_handler(session: Session):
             col = s.sample_colors([body["at"]], p)[0]
             return {"params": analysis.levels_eyedrop(col, body.get("kind", "neutral"), p, s.scan.space,
                                                     tuple(body.get("cast", (0, 0))))}
+        if route == "pick_colour":
+            # the colour at a spot as selective colour sees it: after levels, curves
+            # and colour by tone, before saturation, selective colour and b/w
+            col = np.asarray(s.sample_colors([body["at"]], p)[0], np.float32)[None, None, :]
+            q = dict(p, saturation=1.0, selective=[], bw={"filter": "off"}, show_selection=False)
+            px = pipeline.render_pixels(col, q, s.scan.space)
+            lab = s.scan.space.lin_to_oklab(s.scan.space.decode(px))[0, 0]
+            return {"hue": float(np.arctan2(lab[2], lab[1])), "L": float(lab[0]),
+                    "C": float(np.hypot(lab[1], lab[2])), "rgb": px[0, 0].tolist()}
         if route == "probe":
             src = s.source("preview", p)
             out = pipeline.render_pixels(src, p, s.scan.space)
@@ -541,7 +550,9 @@ def make_handler(session: Session):
             light = curves.apply(p["curves"]["lightness"], tone)
             pack = lambda a: base64.b64encode(np.ascontiguousarray(a, "<f4").tobytes()).decode()
             return {"n": LUT_N, "table": pack(table), "shifts": pack(shifts), "light": pack(light), "space": s.space_info(),
-                    "bw": pipeline.bw_mix(p), "bw_curve": s.bw_curve_table(p)}
+                    "bw": pipeline.bw_mix(p), "bw_curve": s.bw_curve_table(p),
+                    "selective": [{**selective.DEFAULT, **a} for a in p.get("selective") or []],
+                    "skin_hue": color.SKIN_HUE}
         if route == "dust_find":
             manual = [d for d in s.dust["spots"] if d.get("manual")]
             found = dust.find(s.scan.rgb, _unrotated_box(p, s.scan.rgb.shape),

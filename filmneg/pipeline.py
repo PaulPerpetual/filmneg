@@ -22,7 +22,7 @@ import copy
 import numpy as np
 from scipy.ndimage import uniform_filter
 
-from . import curves
+from . import curves, selective
 from .color import RGBSpace, luma
 
 PIVOT = np.log2(0.18)  # middle grey: slope and contrast rotate around it
@@ -63,6 +63,7 @@ DEFAULTS = {
     # black & white: "off" keeps colour; otherwise grey = mix of linear R, G, B
     # (normalised to sum 1), like a colour filter on the lens with b/w film
     "bw": {"filter": "off", "mix": [0.25, 0.65, 0.10]},
+    "selective": [],  # selective colour adjustments, see selective.py
 }
 
 BW_FILTERS = {  # linear R, G, B weights
@@ -265,10 +266,16 @@ def render_pixels(enc, params, space: RGBSpace):
     out[..., 2] += -w / 2 + m / 3
     out += (y0 - luma(out))[..., None]  # colour only: brightness stays where it was
 
-    if params["saturation"] != 1.0:
+    sel = params.get("selective") or []
+    show = bool(params.get("show_selection")) and bool(sel)
+    if params["saturation"] != 1.0 or sel:
         lab = space.lin_to_oklab(space.decode(np.clip(out, 0, 1)))
-        lab[..., 1:] *= params["saturation"]
+        lab = selective.apply(lab, sel, show)  # one colour only (e.g. a blue t-shirt)
+        if not show:
+            lab[..., 1:] *= params["saturation"]
         out = space.encode(np.clip(space.oklab_to_lin(lab), 0, None)).astype(np.float32)
+    if show:  # the selection: the picked colour as it is, the rest grey
+        return np.clip(out, 0.0, 1.0)
 
     mix = bw_mix(params)
     if mix is not None:

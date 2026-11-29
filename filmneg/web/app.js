@@ -176,7 +176,7 @@ function restore(snap) {
 // What changed between two snapshots, in words, for the undo/redo flash.
 const PARAM_NAMES = {
   exposure: "Exposure", contrast: "Contrast", angle: "Rotation", distortion: "Lens distortion", shoulder: "Highlight roll-off", toe: "Shadow roll-off", saturation: "Saturation", nr: "Colour noise", light: "Light",
-  crop: "Crop", quarter: "Rotation 90°", levels: "Levels", black: "Auto levels", white: "Auto levels", slope: "Colour balance", offset: "Colour balance", mode: "Mode", bw: "Black & white",
+  crop: "Crop", quarter: "Rotation 90°", levels: "Levels", black: "Auto levels", white: "Auto levels", slope: "Colour balance", offset: "Colour balance", mode: "Mode", bw: "Black & white", selective: "Selective colour",
 };
 const CURVE_LABELS = { warmth: "Yellow/blue curve", tint: "Magenta/green curve", lightness: "Light curve", r: "Red curve", g: "Green curve", b: "Blue curve" };
 function describeChange(a, b) {
@@ -234,6 +234,8 @@ function viewParams() {
   const p = clone(S.params);
   if (S.tool === "crop") p.crop = [0, 0, 1, 1];
   if (OFF.has("base")) Object.assign(p, SLIDER_DEFAULTS, { slope: [1, 1, 1], offset: [0, 0, 0] });
+  if (OFF.has("selective")) p.selective = [];
+  if (S.showSel) p.show_selection = true;
   if (OFF.has("levels")) delete p.balance;
   if (OFF.has("levels")) for (const L of Object.values(p.levels)) Object.assign(L, { lo: 0, gamma: 1, hi: 1, out_lo: 0, out_hi: 1 });
   for (const n of OFF.has("curves") ? ["lightness", "r", "g", "b"] : []) p.curves[n] = Array(N_CTRL).fill(0);
@@ -251,6 +253,7 @@ const REVERT = {
   colour: ["Colour by tone", (p) => { for (const n of ["warmth", "tint"]) p.curves[n] = Array(N_CTRL).fill(0); }],
   light: ["Light", (p) => { p.light = { warmth: 0, tint: 0, shadows: [0, 0], midtones: [0, 0], highlights: [0, 0] }; }],
   // centres all three (a few rounds, since neighbouring wheels overlap a little)
+  selective: ["Selective colour", (p) => { p.selective = []; }],
   scope: ["Colour wheels", () => { for (let k = 0; k < 6; k++) for (const [, , tone] of WHEELS) setWheel(tone, [0, 0], clone(S.params.curves)); }],
 };
 const REVERT_ICON = '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 8.5h8a4 4 0 0 1 0 8H9"/><path d="M8 5 4.5 8.5 8 12"/></svg>';
@@ -319,7 +322,7 @@ const liveCanvas = document.createElement("canvas");
 function sourceKey(p) { return JSON.stringify([S.doc && S.doc.name, p.crop, p.angle, p.distortion, p.nr, S.dustVer]); }
 
 function liveReady() {
-  return S.dragging && !S.comparing && S.tool !== "crop" && liveSrc && liveSrc.key === sourceKey(viewParams());
+  return S.dragging && !S.showSel && !S.comparing && S.tool !== "crop" && liveSrc && liveSrc.key === sourceKey(viewParams());
 }
 
 async function ensureSource() {
@@ -361,7 +364,7 @@ const SRGB_ENC = (() => {  // linear 0..1 in 65536 steps -> sRGB 8-bit
 // the display space (sRGB or Display P3: both use the sRGB tone curve).
 function paintLive(lut) {
   const { w, h, data } = liveSrc, n = lut.n, T = f32(lut.table), Sh = f32(lut.shifts), Li = f32(lut.light), sp = lut.space;
-  const bw = lut.bw, bwC = lut.bw_curve;
+  const bw = lut.bw, bwC = lut.bw_curve, SEL = lut.selective || [];
   const N1 = n - 1, sat = OFF.has("base") ? 1 : S.params.saturation, toS = (DISPLAY === "p3" ? sp.to_p3 : sp.to_srgb).flat();
   const dec = new Float32Array(n);  // encoded (scan space) -> linear
   for (let i = 0; i < n; i++) { const v = i / N1; dec[i] = sp.gamma ? v ** sp.gamma : v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }
@@ -378,9 +381,17 @@ function paintLive(lut) {
     const dy = y0 - (0.2126 * r + 0.7152 * g + 0.0722 * b);  // colour only: keep brightness
     r += dy; g += dy; b += dy;
     r = dec[q(r)]; g = dec[q(g)]; b = dec[q(b)];
-    if (sat !== 1) {  // Oklab chroma scale, then back to the scan's encoding and linear again
+    if (sat !== 1 || SEL.length) {  // Oklab: selective colour, then the chroma scale; back to linear
       let l = Math.cbrt(A[0] * r + A[1] * g + A[2] * b), mm = Math.cbrt(A[3] * r + A[4] * g + A[5] * b), s_ = Math.cbrt(A[6] * r + A[7] * g + A[8] * b);
-      const L = B[0] * l + B[1] * mm + B[2] * s_, a = (B[3] * l + B[4] * mm + B[5] * s_) * sat, bb = (B[6] * l + B[7] * mm + B[8] * s_) * sat;
+      let L = B[0] * l + B[1] * mm + B[2] * s_, a = B[3] * l + B[4] * mm + B[5] * s_, bb = B[6] * l + B[7] * mm + B[8] * s_;
+      for (const adj of SEL) {  // mirrors selective.apply
+        let C = Math.hypot(a, bb), hh = Math.atan2(bb, a);
+        const w = selWeight(L, C, hh, adj, lut.skin_hue);
+        if (w <= 0) continue;
+        hh += w * adj.dh; C *= Math.max(1 + w * adj.ds, 0); L += w * adj.dl;
+        a = C * Math.cos(hh); bb = C * Math.sin(hh);
+      }
+      a *= sat; bb *= sat;
       l = (Bi[0] * L + Bi[1] * a + Bi[2] * bb) ** 3; mm = (Bi[3] * L + Bi[4] * a + Bi[5] * bb) ** 3; s_ = (Bi[6] * L + Bi[7] * a + Bi[8] * bb) ** 3;
       r = Ai[0] * l + Ai[1] * mm + Ai[2] * s_; g = Ai[3] * l + Ai[4] * mm + Ai[5] * s_; b = Ai[6] * l + Ai[7] * mm + Ai[8] * s_;
       r = Math.min(1, Math.max(0, r)); g = Math.min(1, Math.max(0, g)); b = Math.min(1, Math.max(0, b));  // clipped in encoded space too
@@ -754,6 +765,7 @@ overlay.addEventListener("mousedown", async (ev) => {
   if (!S.doc || ev.button !== 0) return;  // right button opens the menu
   const p = toScan(ev);
   const tool = S.tool;
+  if (tool === "selective") { if (p.inside) selDown(ev, p); return; }
   if (tool === "dust") {  // ⌥ picks a clone source; with one, painting clones; a circle switches that spot; elsewhere marks a new one
     if (ev.altKey && p.inside) { S.clone = { src: { x: p.x, y: p.y }, off: null, cursor: p }; hint("clone source set: paint over the spot. Esc drops it"); drawOverlay(); return; }
     if (S.clone && p.inside) {
@@ -2234,6 +2246,133 @@ $("#btn-paste-roll").onclick = () => {
   });
 };
 
+// ---------------------------------------------------------------- selective colour
+// One colour only (a blue t-shirt): click it on the image (H), then drag like
+// Shift colour: up yellow, down blue, right magenta, left green; further =
+// stronger; ⇧-drag up/down changes its brightness. Each selection fades out
+// softly in hue (and, if asked, in brightness), skips greys and leaves skin
+// alone. Mirrors selective.py.
+const SEL_DEFAULT = { hue: 0, L: 0.5, range: 0.5, soft: 0.35, lum: 0, skin: true, dh: 0, ds: 0, dl: 0 };
+const sm = (e0, e1, x) => { const t = clamp((x - e0) / Math.max(e1 - e0, 1e-6), 0, 1); return t * t * (3 - 2 * t); };
+const hueDist = (h, h0) => { let d = Math.abs(h - h0) % (2 * Math.PI); return d > Math.PI ? 2 * Math.PI - d : d; };
+function selWeight(L, C, h, a, skinHue) {
+  let w = 1 - sm(a.range / 2, a.range / 2 + a.soft, hueDist(h, a.hue));
+  w *= sm(0.012, 0.045, C);
+  if (a.lum > 0) w *= 1 - sm(a.lum, a.lum + 0.08, Math.abs(L - a.L));
+  if (a.skin && hueDist(a.hue, skinHue) > 0.45) w *= sm(0.22, 0.45, hueDist(h, skinHue));
+  return w;
+}
+const SEL_GAIN = 0.10;  // Oklab a/b per 150 px of drag
+const selList = () => (S.params.selective = S.params.selective || []);
+const selColour = (a) => {  // a swatch: the picked colour (approximate, for the list)
+  const C = 0.09, A = C * Math.cos(a.hue), Bb = C * Math.sin(a.hue), L = clamp(a.L, 0.35, 0.85);
+  const l = (L + 0.3963377774 * A + 0.2158037573 * Bb) ** 3, m = (L - 0.1055613458 * A - 0.0638541728 * Bb) ** 3, q = (L - 0.0894841775 * A - 1.291485548 * Bb) ** 3;
+  const lin = [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * q, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * q, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * q];
+  return "rgb(" + lin.map((v) => Math.round(255 * clamp(v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055, 0, 1))).join(",") + ")";
+};
+async function selDown(ev, p) {
+  const shift = ev.shiftKey, sx = L(ev).x, sy = L(ev).y;
+  S.selDrag = { sx, sy, cx: sx, cy: sy, ready: false, shift, fine: ev.altKey };
+  startDrag();
+  try {
+    const c = await api("pick_colour", { params: S.params, at: { x: p.x, y: p.y, r: 0.004 } });
+    if (!S.selDrag) return;
+    if (c.C < 0.02) { hint("that spot is almost grey: pick a coloured spot"); S.selDrag = null; endDrag(); return; }
+    const list = selList();
+    // a click inside an existing selection edits that one, otherwise it starts a new one
+    let i = list.findIndex((a) => hueDist(c.hue, a.hue) < (a.range ?? 0.5) / 2 + 0.05 && (!(a.lum > 0) || Math.abs(c.L - a.L) < a.lum));
+    if (i < 0) { list.push({ ...SEL_DEFAULT, hue: c.hue, L: c.L }); i = list.length - 1; }
+    S.selIdx = i;
+    const a = list[i], C0 = Math.max(c.C, 0.03);
+    Object.assign(S.selDrag, { ready: true, i, base: { ...a }, C0,
+      // the picked colour's a/b after this selection's current change
+      ab0: [C0 * (1 + a.ds) * Math.cos(c.hue + a.dh), C0 * (1 + a.ds) * Math.sin(c.hue + a.dh)], hue0: c.hue });
+    renderSelective(); selMove();
+  } catch (e) { console.error(e); S.selDrag = null; endDrag(); }
+}
+function selMove() {
+  const D = S.selDrag;
+  if (!D || !D.ready) return;
+  const a = selList()[D.i], dx = D.cx - D.sx, dy = D.cy - D.sy, f = D.fine ? 0.25 : 1;
+  if (D.shift) {  // brightness of this colour
+    a.dl = clamp(D.base.dl - dy / 150 * 0.08 * f, -0.3, 0.3);
+    hint(`brightness of this colour: ${fmt(a.dl * 100)} · ⌥ finer`);
+  } else {        // towards a colour, as on the Shift colour wheel: up yellow (+b), right magenta (+a)
+    const ab = [D.ab0[0] + dx / 150 * SEL_GAIN * f, D.ab0[1] - dy / 150 * SEL_GAIN * f];
+    const C1 = Math.hypot(...ab), h1 = Math.atan2(ab[1], ab[0]);
+    a.dh = Math.atan2(Math.sin(h1 - D.hue0), Math.cos(h1 - D.hue0));
+    a.ds = clamp(C1 / D.C0 - 1, -1, 2);
+    hint(`hue ${fmt(a.dh * 180 / Math.PI)}°, saturation ${fmt(a.ds * 100)}% · ⇧ brightness · ⌥ finer`);
+  }
+  syncSelective(); render();
+}
+window.addEventListener("mousemove", (ev) => {
+  if (!S.selDrag) return;
+  S.selDrag.cx = L(ev).x; S.selDrag.cy = L(ev).y; S.selDrag.fine = ev.altKey;
+  selMove();
+});
+window.addEventListener("mouseup", () => {
+  if (!S.selDrag) return;
+  const D = S.selDrag; S.selDrag = null;
+  endDrag(); if (D.ready) commit();
+});
+
+const SEL_SLIDERS = [  // key, label, to slider, from slider, shown as
+  ["dh", "Hue", (v) => v * 180 / Math.PI, (v) => v * Math.PI / 180, (v) => fmt(v * 180 / Math.PI) + "°", -90, 90, 1, "Turns this colour towards its neighbours on the colour wheel"],
+  ["ds", "Saturation", (v) => v * 100, (v) => v / 100, (v) => fmt(v * 100) + "%", -100, 100, 1, "More or less colour, this colour only"],
+  ["dl", "Brightness", (v) => v * 100, (v) => v / 100, (v) => fmt(v * 100), -30, 30, 0.5, "Lighter or darker, this colour only"],
+  ["range", "Range", (v) => v * 180 / Math.PI, (v) => v * Math.PI / 180, (v) => fmt(v * 180 / Math.PI) + "°", 5, 120, 1, "How wide a band of hues counts as this colour (fully)"],
+  ["soft", "Softness", (v) => v * 180 / Math.PI, (v) => v * Math.PI / 180, (v) => fmt(v * 180 / Math.PI) + "°", 2, 90, 1, "How gently the change fades out beyond the range: no hard edges"],
+  ["lum", "Only similar brightness", (v) => v * 100, (v) => v / 100, (v) => (v > 0 ? "±" + fmt(v * 100) : "any"), 0, 50, 1, "0 = this colour at any brightness; otherwise only as bright as the picked spot, ± this much (e.g. the lit side of the t-shirt only)"],
+];
+function renderSelective() {
+  const list = selList(), ul = $("#sel-list");
+  if (S.selIdx == null || S.selIdx >= list.length) S.selIdx = list.length ? list.length - 1 : null;
+  ul.innerHTML = "";
+  list.forEach((a, i) => {
+    const b = document.createElement("button");
+    b.className = "swatch" + (i === S.selIdx ? " active" : "");
+    b.style.background = selColour(a); b.title = "Selection " + (i + 1);
+    b.onclick = () => { S.selIdx = i; renderSelective(); };
+    ul.appendChild(b);
+  });
+  $("#sel-edit").hidden = S.selIdx == null;
+  $("#sel-empty").hidden = S.selIdx != null;
+  syncSelective();
+}
+function syncSelective() {
+  const a = S.selIdx != null && selList()[S.selIdx];
+  if (!a) return;
+  for (const [k, , to, , show] of SEL_SLIDERS) {
+    const el = $("#sel-" + k);
+    if (document.activeElement !== el) el.value = to(a[k] ?? SEL_DEFAULT[k]);
+    $(`#sel-${k}-num`).textContent = show(a[k] ?? SEL_DEFAULT[k]);
+  }
+  $("#sel-skin").checked = a.skin !== false;
+}
+(function buildSelective() {
+  const box = $("#sel-sliders");
+  for (const [k, label, , from, , min, max, step, title] of SEL_SLIDERS) {
+    const d = document.createElement("div"); d.className = "slider compact";
+    d.innerHTML = `<label></label><input id="sel-${k}" type="range" min="${min}" max="${max}" step="${step}"><span class="num ro" id="sel-${k}-num"></span>`;
+    d.querySelector("label").textContent = label; d.title = title;
+    box.appendChild(d);
+    const el = d.querySelector("input");
+    el.addEventListener("input", () => {
+      const a = selList()[S.selIdx]; if (!a) return;
+      if (!S.dragging) startDrag();
+      a[k] = from(+el.value); syncSelective(); render();
+    });
+    el.addEventListener("change", () => { endDrag(); commit(); });
+    el.addEventListener("dblclick", () => { const a = selList()[S.selIdx]; if (!a) return; a[k] = SEL_DEFAULT[k]; syncSelective(); render(); commit(); });
+  }
+  $("#sel-skin").onchange = (e) => { const a = selList()[S.selIdx]; if (!a) return; a.skin = e.target.checked; render(); commit(); };
+  $("#sel-remove").onclick = () => { selList().splice(S.selIdx, 1); S.selIdx = null; renderSelective(); render(); commit(); };
+  const show = (on) => { if (S.showSel !== on) { S.showSel = on; render(); } };
+  $("#sel-show").addEventListener("mousedown", () => show(true));
+  window.addEventListener("mouseup", () => show(false));
+})();
+
 // ---------------------------------------------------------------- presets
 // Saved adjustments (JSON files in a folder you can see in Finder), e.g. a
 // standard starting point for a film stock: the same set Copy settings takes.
@@ -2345,6 +2484,7 @@ function syncControls() {
   }
   syncLight();
   syncBW();
+  renderSelective();
   drawLevels();
 }
 
@@ -2575,6 +2715,7 @@ function setTool(t) {
     light: "click a spot, then drag up to brighten or down to darken that brightness. [ ] = width",
     crop: "drag on the picture for a new crop, outside it to rotate",
     dust: "click a circle to switch its repair, click elsewhere to mark a spot. Hold \\ to compare",
+    selective: "click a colour (e.g. a t-shirt), drag towards a colour to change it; ⇧-drag up/down for brightness · ⌥ finer",
   }[t] || "");
 }
 // Eye buttons: show or hide samples / measured points on the image.
@@ -2736,7 +2877,7 @@ window.addEventListener("keydown", (ev) => {
   if (k === "[") { setWidth(S.width * 0.85); return; }
   if (k === "]") { setWidth(S.width / 0.85); return; }
   if (k === "0") { fitView(); return; }
-  const tools = { p: "probe", c: "push", l: "light", s: "skin", r: "crop", d: "dust" };
+  const tools = { p: "probe", c: "push", l: "light", s: "skin", r: "crop", d: "dust", h: "selective" };
   if (tools[k]) setTool(tools[k]);
   const drop = { n: "neutral", w: "white", k: "black" };  // the Levels eyedroppers
   if (drop[k]) $(`[data-dropper="${drop[k]}"]`).click();

@@ -107,6 +107,7 @@ roll-off; Reset goes back to that. Auto still works if you ask for it.
 | S | Skin point: click for one point, click and drag for an area (dust specks inside are ignored). Drag a point to move it; hover it and click to remove it (or press Delete) |
 | R | Crop & straighten: the sidebar shows angle, *Level by line* (draw along a horizon or wall edge), aspect ratio (6×7, 4×5, …), lens distortion and *Reset*. Drag the corners or edges to fine-tune, inside to move; a press outside the crop pulls the nearest edge there, ⇧-drag draws a new crop, dragging outside the picture rotates (⌥ finer). Leave with Done |
 | ⌘[ / ⌘] | Rotate 90° left / right (also the two rotate buttons in the toolbar and in Crop). The view turns; crop, points and dust stay where they are, and the export comes out turned. Not copied by Copy settings |
+| H | Selective colour: click a colour on the picture (a t-shirt), drag towards a colour; ⇧-drag for its brightness |
 | B | Browse: every scan as a small picture; click one to open it (Esc closes) |
 | D | Dust: find dust and hairs, review the ranked list, repair (see below) |
 | right-click | Background colour around the picture (white, mid grey, dark), fit |
@@ -262,6 +263,21 @@ or black can't move all its channels, so a strong shift there clips; and
 Levels, the eyedroppers and the R / G / B curves work per channel, so they
 change brightness and colour together. Set brightness and contrast with Base
 and the Light curve, colour with the colour tools.
+
+### Selective colour
+
+Change one colour only, e.g. a blue t-shirt. Press the target in the
+**Selective colour** panel (or H), click the colour on the picture and drag,
+like Shift colour: up yellow, down blue, right magenta, left green (further =
+stronger, ⌥ finer); **⇧-drag** up/down makes that colour lighter or darker.
+Clicking the same colour again edits it further; another colour starts a new
+selection (a swatch in the panel). Per selection: **Hue**, **Saturation**,
+**Brightness**, **Range** (how wide a band of hues counts), **Softness** (how
+gently it fades out, so there are no edges), **Only similar brightness** (e.g.
+just the lit side of the shirt) and **Protect skin** (on by default: skin
+tones are never touched unless you picked skin itself). Greys are never
+affected. Hold **Show** to see the selection: it keeps its colour, the rest
+turns grey. Saved with the edit, copied with Copy settings.
 
 ### Black & white
 

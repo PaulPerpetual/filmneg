@@ -447,3 +447,20 @@ def test_trix_has_a_film_curve():
     plain = pipeline.render_pixels(rgb, base | {"bw": {"filter": "neutral"}}, ADOBE_RGB)
     trix = pipeline.render_pixels(rgb, base | {"bw": {"filter": "trix"}}, ADOBE_RGB)
     assert trix[0, 0, 0] > plain[0, 0, 0]  # shadows a little open
+
+
+def test_selective_colour_changes_one_colour_only():
+    from filmneg import selective
+    from filmneg.color import SRGB
+    rgb = np.array([[[0.15, 0.30, 0.70], [0.85, 0.62, 0.50], [0.5, 0.5, 0.5], [0.2, 0.6, 0.2]]], np.float32)  # blue, skin, grey, green
+    lab = SRGB.lin_to_oklab(SRGB.decode(rgb))[0]
+    hue = float(np.arctan2(lab[0, 2], lab[0, 1]))
+    p = pipeline.default_params() | {"shoulder": 0.0}
+    before = pipeline.render_pixels(rgb, p, SRGB)
+    after = pipeline.render_pixels(rgb, p | {"selective": [{"hue": hue, "L": float(lab[0, 0]), "dh": 0.5, "ds": 0.3}]}, SRGB)
+    assert np.abs(after[0, 0] - before[0, 0]).max() > 0.05          # the blue moved
+    assert np.abs(after[0, 1:] - before[0, 1:]).max() < 1e-3         # skin, grey and green did not
+    shown = pipeline.render_pixels(rgb, p | {"selective": [{"hue": hue}], "show_selection": True}, SRGB)
+    assert np.allclose(shown[0, 1], shown[0, 1, 0], atol=2e-3)       # outside the selection: grey
+    w = selective.weight(np.array([0.5]), np.array([0.1]), np.array([hue + 0.4]), {"hue": hue})
+    assert 0 < w[0] < 1                                               # soft falloff, no hard edge
