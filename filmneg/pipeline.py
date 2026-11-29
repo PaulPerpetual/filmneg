@@ -72,7 +72,27 @@ BW_FILTERS = {  # linear R, G, B weights
     "red": [0.80, 0.20, 0.00],      # dramatic dark skies, pale skin and lips
     "green": [0.15, 0.75, 0.10],    # lighter foliage, more modelled (darker) skin
     "blue": [0.10, 0.35, 0.55],     # pale skies, darker skin, more haze
+    # Tri-X-like: panchromatic with a bit more blue (skies a touch lighter than
+    # the eye sees them) and a bit more red (skin slightly lighter), less green
+    "trix": [0.30, 0.55, 0.15],
 }
+FILM_CURVES = {"trix"}  # these also get a film-like tone curve (no grain)
+
+
+def film_curve(e):
+    """A b/w film print's tone, on encoded grey 0..1: a soft toe that opens the
+    shadows a little and a gentle shoulder that eases into the highlights.
+    0 and 1 stay put, so the black and white points are unchanged."""
+    e = np.clip(e, 0.0, 1.0)
+    return e + 0.10 * e * (1 - e) ** 3 + 0.10 * e ** 2 * (1 - e)
+
+
+def bw_curve(params):
+    """The film curve's name for this b/w setting, or None."""
+    bw = params.get("bw") or {}
+    if bw.get("filter") in FILM_CURVES:
+        return bw["filter"]
+    return "trix" if bw.get("film") and bw.get("filter", "off") != "off" else None  # a custom mix started from Tri-X
 
 
 def bw_mix(params):
@@ -253,7 +273,10 @@ def render_pixels(enc, params, space: RGBSpace):
     mix = bw_mix(params)
     if mix is not None:
         lin = space.decode(np.clip(out, 0, 1)) @ np.asarray(mix, np.float32)
-        out = np.repeat(space.encode(np.clip(lin, 0, 1)).astype(np.float32)[..., None], 3, axis=-1)
+        grey = space.encode(np.clip(lin, 0, 1))
+        if bw_curve(params):
+            grey = film_curve(grey)
+        out = np.repeat(grey.astype(np.float32)[..., None], 3, axis=-1)
 
     return np.clip(out, 0.0, 1.0)
 

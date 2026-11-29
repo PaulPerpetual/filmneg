@@ -267,7 +267,9 @@ and the Light curve, colour with the colour tools.
 
 The **Black & white** panel turns the picture into grey like b/w film with a
 colour filter on the lens: *No filter*, *Yellow* (slightly darker skies,
-smooth skin), *Orange*, *Red* (dark dramatic skies, pale skin and lips),
+smooth skin), **Tri-X** (Tri-X's colour sensitivity plus a film print's tone:
+a soft toe that opens the shadows a little and a gentle shoulder into the
+highlights; no grain; adjusting its mix keeps the film tone), *Orange*, *Red* (dark dramatic skies, pale skin and lips),
 *Green* (lighter foliage, more modelled skin) or *Blue*. The **Red / Green /
 Blue** sliders set your own mix (always 100% together, so the brightness stays
 about the same). It is saved with the edit, copied and pasted, works on scans

@@ -436,3 +436,14 @@ def test_black_and_white_filters():
     assert abs(red[0, 2, 0] - blue[0, 2, 0]) < 1e-3                       # grey stays the same grey
     colour = pipeline.render_pixels(rgb, pipeline.normalize(base), ADOBE_RGB)
     assert not np.allclose(colour[..., 0], colour[..., 2])                # off by default
+
+
+def test_trix_has_a_film_curve():
+    e = np.linspace(0, 1, 1001)
+    f = pipeline.film_curve(e)
+    assert f[0] == 0 and abs(f[-1] - 1) < 1e-12 and np.all(np.diff(f) > 0)  # same black and white, smooth
+    rgb = np.full((1, 1, 3), 0.25, np.float32)
+    base = pipeline.default_params() | {"shoulder": 0.0}
+    plain = pipeline.render_pixels(rgb, base | {"bw": {"filter": "neutral"}}, ADOBE_RGB)
+    trix = pipeline.render_pixels(rgb, base | {"bw": {"filter": "trix"}}, ADOBE_RGB)
+    assert trix[0, 0, 0] > plain[0, 0, 0]  # shadows a little open

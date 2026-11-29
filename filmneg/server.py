@@ -366,6 +366,14 @@ class Session:
         src = self.source("preview", params)
         return [analysis.sample_color(src, s) for s in samples]
 
+    def bw_curve_table(self, params, n=1024):
+        """For the browser: the b/w film curve as linear grey -> linear grey."""
+        if not pipeline.bw_curve(params):
+            return None
+        sp = self.scan.space
+        lin = np.linspace(0, 1, n)
+        return sp.decode(pipeline.film_curve(sp.encode(lin))).tolist()
+
     def space_info(self):
         sp = self.scan.space
         lms = color._OKLAB_M1 @ sp.to_xyz
@@ -533,7 +541,7 @@ def make_handler(session: Session):
             light = curves.apply(p["curves"]["lightness"], tone)
             pack = lambda a: base64.b64encode(np.ascontiguousarray(a, "<f4").tobytes()).decode()
             return {"n": LUT_N, "table": pack(table), "shifts": pack(shifts), "light": pack(light), "space": s.space_info(),
-                    "bw": pipeline.bw_mix(p)}
+                    "bw": pipeline.bw_mix(p), "bw_curve": s.bw_curve_table(p)}
         if route == "dust_find":
             manual = [d for d in s.dust["spots"] if d.get("manual")]
             found = dust.find(s.scan.rgb, _unrotated_box(p, s.scan.rgb.shape),
