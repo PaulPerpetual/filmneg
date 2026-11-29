@@ -341,10 +341,18 @@ async function renderLive() {
   liveBusy = true; liveDirty = false;
   const gen = renderGen;
   try {
-    const lut = await api("lut", { params: viewParams() });
+    const vp = viewParams(), key = JSON.stringify({ ...vp, selective: null, show_selection: null });
+    let lut;
+    if (renderLive.cache && renderLive.cache.key === key) {  // only selective colour changed: no round trip
+      lut = { ...renderLive.cache.lut, selective: (vp.selective || []).map((x) => ({ ...SEL_DEFAULT, ...x })) };
+      await new Promise((ok) => requestAnimationFrame(ok));  // one paint per frame; moves in between collapse
+    } else {
+      lut = await api("lut", { params: vp });
+      renderLive.cache = { key, lut };
+    }
     if (liveReady() && gen >= shownGen) {
       shownGen = gen;
-      paintLive(lut);
+      paintLive(lut, key);
       current = liveCanvas; currentFull = false;
       showCurrent();
     }
@@ -362,7 +370,48 @@ const SRGB_ENC = (() => {  // linear 0..1 in 65536 steps -> sRGB 8-bit
 
 // The same steps as pipeline.render_pixels after the per-channel table, then on to
 // the display space (sRGB or Display P3: both use the sRGB tone curve).
-function paintLive(lut) {
+// Selective colour while dragging: the picture without it is painted once (and its
+// Oklab kept); then each move recomputes only the pixels the selection touches.
+function paintLive(lut, key) {
+  const SEL = lut.selective || [];
+  if (SEL.length && key) {
+    const B0 = paintLive.base;
+    if (!B0 || B0.key !== key || B0.src !== liveSrc || B0.display !== DISPLAY) paintLive.base = paintCore({ ...lut, selective: [] }, key);
+    paintSelective(lut, SEL, paintLive.base);
+    return;
+  }
+  paintCore(lut, null);
+}
+function paintSelective(lut, SEL, base) {
+  const { w, h, Ls, Cs, Hs } = base, sp = lut.space, bw = lut.bw, bwC = lut.bw_curve;
+  const sat = OFF.has("base") ? 1 : S.params.saturation, toS = (DISPLAY === "p3" ? sp.to_p3 : sp.to_srgb).flat();
+  const Bi = sp.m2_inv.flat(), Ai = sp.lms_to_lin.flat(), sk = lut.skin_hue;
+  const ctx = ctx2d(liveCanvas), im = ctx.createImageData(w, h, { colorSpace: CANVAS_SPACE }), o = im.data;
+  o.set(base.data);
+  for (let i = 0, j = 0; i < Ls.length; i++, j += 4) {
+    let L = Ls[i], C = Cs[i], hh = Hs[i], any = false;
+    for (const adj of SEL) {
+      const wt = selWeight(L, C, hh, adj, sk);
+      if (wt <= 0) continue;
+      any = true; hh += wt * adj.dh; C *= Math.max(1 + wt * adj.ds, 0); L += wt * adj.dl;
+    }
+    if (!any) continue;  // untouched: as painted without the selection
+    const a = C * Math.cos(hh) * sat, bb = C * Math.sin(hh) * sat;
+    const l = (Bi[0] * L + Bi[1] * a + Bi[2] * bb) ** 3, mm = (Bi[3] * L + Bi[4] * a + Bi[5] * bb) ** 3, s_ = (Bi[6] * L + Bi[7] * a + Bi[8] * bb) ** 3;
+    let r = Math.min(1, Math.max(0, Ai[0] * l + Ai[1] * mm + Ai[2] * s_)), g = Math.min(1, Math.max(0, Ai[3] * l + Ai[4] * mm + Ai[5] * s_)), b = Math.min(1, Math.max(0, Ai[6] * l + Ai[7] * mm + Ai[8] * s_));
+    if (bw) {
+      let y = Math.min(1, Math.max(0, bw[0] * r + bw[1] * g + bw[2] * b));
+      if (bwC) { const x = y * (bwC.length - 1), k = Math.min(bwC.length - 2, x | 0); y = bwC[k] + (bwC[k + 1] - bwC[k]) * (x - k); }
+      r = g = b = y;
+    }
+    const R = toS[0] * r + toS[1] * g + toS[2] * b, G = toS[3] * r + toS[4] * g + toS[5] * b, Bl = toS[6] * r + toS[7] * g + toS[8] * b;
+    o[j] = SRGB_ENC[R <= 0 ? 0 : R >= 1 ? 65535 : (R * 65535) | 0];
+    o[j + 1] = SRGB_ENC[G <= 0 ? 0 : G >= 1 ? 65535 : (G * 65535) | 0];
+    o[j + 2] = SRGB_ENC[Bl <= 0 ? 0 : Bl >= 1 ? 65535 : (Bl * 65535) | 0];
+  }
+  ctx.putImageData(im, 0, 0);
+}
+function paintCore(lut, keep) {
   const { w, h, data } = liveSrc, n = lut.n, T = f32(lut.table), Sh = f32(lut.shifts), Li = f32(lut.light), sp = lut.space;
   const bw = lut.bw, bwC = lut.bw_curve, SEL = lut.selective || [];
   const N1 = n - 1, sat = OFF.has("base") ? 1 : S.params.saturation, toS = (DISPLAY === "p3" ? sp.to_p3 : sp.to_srgb).flat();
@@ -372,6 +421,7 @@ function paintLive(lut) {
   liveCanvas.width = w; liveCanvas.height = h;
   const ctx = ctx2d(liveCanvas), im = ctx.createImageData(w, h, { colorSpace: CANVAS_SPACE }), o = im.data;
   const q = (v) => (v <= 0 ? 0 : v >= 1 ? N1 : (v * N1 + 0.5) | 0);
+  const np = data.length / 3, Ls = keep && new Float32Array(np), Cs = keep && new Float32Array(np), Hs = keep && new Float32Array(np);
   for (let p = 0, j = 0; p < data.length; p += 3, j += 4) {
     let r = T[(data[p] >> 4) * 3], g = T[(data[p + 1] >> 4) * 3 + 1], b = T[(data[p + 2] >> 4) * 3 + 2];
     const t = q(0.2126 * r + 0.7152 * g + 0.0722 * b), dl = Li[t];  // the curve tone; Light: brightness only
@@ -381,9 +431,10 @@ function paintLive(lut) {
     const dy = y0 - (0.2126 * r + 0.7152 * g + 0.0722 * b);  // colour only: keep brightness
     r += dy; g += dy; b += dy;
     r = dec[q(r)]; g = dec[q(g)]; b = dec[q(b)];
-    if (sat !== 1 || SEL.length) {  // Oklab: selective colour, then the chroma scale; back to linear
+    if (sat !== 1 || SEL.length || keep) {  // Oklab: selective colour, then the chroma scale; back to linear
       let l = Math.cbrt(A[0] * r + A[1] * g + A[2] * b), mm = Math.cbrt(A[3] * r + A[4] * g + A[5] * b), s_ = Math.cbrt(A[6] * r + A[7] * g + A[8] * b);
       let L = B[0] * l + B[1] * mm + B[2] * s_, a = B[3] * l + B[4] * mm + B[5] * s_, bb = B[6] * l + B[7] * mm + B[8] * s_;
+      if (keep) { const k = j >> 2; Ls[k] = L; Cs[k] = Math.hypot(a, bb); Hs[k] = Math.atan2(bb, a); }
       for (const adj of SEL) {  // mirrors selective.apply
         let C = Math.hypot(a, bb), hh = Math.atan2(bb, a);
         const w = selWeight(L, C, hh, adj, lut.skin_hue);
@@ -408,6 +459,7 @@ function paintLive(lut) {
     o[j + 3] = 255;
   }
   ctx.putImageData(im, 0, 0);
+  return keep ? { key: keep, src: liveSrc, display: DISPLAY, w, h, Ls, Cs, Hs, data: new Uint8ClampedArray(o) } : null;
 }
 
 // Zoomed in: fetch the visible part from full resolution so it stays sharp.
@@ -2257,7 +2309,9 @@ const SEL_DEFAULT = { hue: 0, L: 0.5, range: 0.5, soft: 0.35, lum: 0, skin: true
 const sm = (e0, e1, x) => { const t = clamp((x - e0) / Math.max(e1 - e0, 1e-6), 0, 1); return t * t * (3 - 2 * t); };
 const hueDist = (h, h0) => { let d = Math.abs(h - h0) % (2 * Math.PI); return d > Math.PI ? 2 * Math.PI - d : d; };
 function selWeight(L, C, h, a, skinHue) {
-  let w = 1 - sm(a.range / 2, a.range / 2 + a.soft, hueDist(h, a.hue));
+  const d = hueDist(h, a.hue);
+  if (d >= a.range / 2 + a.soft || C <= 0.012) return 0;  // most pixels: quickly out
+  let w = 1 - sm(a.range / 2, a.range / 2 + a.soft, d);
   w *= sm(0.012, 0.045, C);
   if (a.lum > 0) w *= 1 - sm(a.lum, a.lum + 0.08, Math.abs(L - a.L));
   if (a.skin && hueDist(a.hue, skinHue) > 0.45) w *= sm(0.22, 0.45, hueDist(h, skinHue));
@@ -2281,8 +2335,8 @@ const selColour = (a) => {  // a swatch: the picked colour (approximate, for the
   return "rgb(" + lin.map((v) => Math.round(255 * clamp(v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055, 0, 1))).join(",") + ")";
 };
 async function selDown(ev, p) {
-  const shift = ev.shiftKey, sx = L(ev).x, sy = L(ev).y;
-  S.selDrag = { sx, sy, cx: sx, cy: sy, ready: false, shift, fine: ev.altKey };
+  const sx = L(ev).x, sy = L(ev).y;
+  S.selDrag = { sx, sy, sx0: sx, cx: sx, cy: sy, ready: false, mode: selMode(ev), fine: ev.altKey };
   startDrag();
   try {
     const c = await api("pick_colour", { params: S.params, at: { x: p.x, y: p.y, r: 0.004 } });
@@ -2294,26 +2348,30 @@ async function selDown(ev, p) {
     if (i < 0) { list.push({ ...SEL_DEFAULT, hue: c.hue, L: c.L, C: c.C }); i = list.length - 1; }
     S.selIdx = i;
     const a = list[i], C0 = Math.max(c.C, 0.03);
-    Object.assign(S.selDrag, { ready: true, i, base: { ...a }, C0,
+    Object.assign(S.selDrag, { ready: true, i, base: { ...a, mode: S.selDrag.mode }, C0,
       // the picked colour's a/b after this selection's current change
       ab0: [C0 * (1 + a.ds) * Math.cos(c.hue + a.dh), C0 * (1 + a.ds) * Math.sin(c.hue + a.dh)], hue0: c.hue });
     renderSelective(); selMove();
   } catch (e) { console.error(e); S.selDrag = null; endDrag(); }
 }
+// One thing per drag, left/right: hue; with ⇧ saturation; with ⌘ brightness;
+// ⌥ finer. Small steps, so changes stay believable.
+const SEL_MODES = {
+  dh: ["Hue", Math.PI / 180 * 8, -Math.PI / 4, Math.PI / 4, (v) => fmt(v * 180 / Math.PI) + "°"],
+  ds: ["Saturation", 0.15, -1, 1, (v) => fmt(v * 100) + "%"],
+  dl: ["Brightness", 0.03, -0.2, 0.2, (v) => fmt(v * 100)],
+};  // label, change per 150 px, min, max, shown as
+const selMode = (ev) => (ev.shiftKey ? "ds" : ev.metaKey || ev.ctrlKey ? "dl" : "dh");
 function selMove() {
   const D = S.selDrag;
   if (!D || !D.ready) return;
-  const a = selList()[D.i], dx = D.cx - D.sx, dy = D.cy - D.sy, f = D.fine ? 0.25 : 1;
-  if (D.shift) {  // brightness of this colour
-    a.dl = clamp(D.base.dl - dy / 150 * 0.08 * f, -0.3, 0.3);
-    hint(`brightness of this colour: ${fmt(a.dl * 100)} · ⌥ finer`);
-  } else {        // towards a colour, as on the Shift colour wheel: up yellow (+b), right magenta (+a)
-    const ab = [D.ab0[0] + dx / 150 * SEL_GAIN * f, D.ab0[1] - dy / 150 * SEL_GAIN * f];
-    const C1 = Math.hypot(...ab), h1 = Math.atan2(ab[1], ab[0]);
-    a.dh = Math.atan2(Math.sin(h1 - D.hue0), Math.cos(h1 - D.hue0));
-    a.ds = clamp(C1 / D.C0 - 1, -1, 2);
-    hint(`hue ${fmt(a.dh * 180 / Math.PI)}°, saturation ${fmt(a.ds * 100)}% · ⇧ brightness · ⌥ finer`);
+  const a = selList()[D.i];
+  if (D.mode !== D.base.mode) {  // a modifier changed mid-drag: carry on from here
+    D.base = { ...a, mode: D.mode }; D.sx0 = D.cx;
   }
+  const [label, gain, lo, hi, show] = SEL_MODES[D.mode], f = D.fine ? 0.25 : 1;
+  a[D.mode] = clamp(D.base[D.mode] + (D.cx - D.sx0) / 150 * gain * f, lo, hi);
+  hint(`${label} of this colour: ${show(a[D.mode])} · drag left/right · ⇧ saturation · ⌘ brightness · ⌥ finer`);
   syncSelective(); render(); drawOverlay();
 }
 // On the image while dragging: where the colours are (as on the Shift colour
@@ -2322,31 +2380,38 @@ function selMove() {
 function drawSelWheel(ctx) {
   const D = S.selDrag, a = D && D.ready && selList()[D.i];
   if (!a) return;
-  const x = D.sx, y = D.sy, R = 52;
+  const x = D.sx, y = D.sy, W = 220, H = 10, top = y + 30;
+  const [label, gain, lo, hi] = SEL_MODES[D.mode], f = D.fine ? 0.25 : 1;
+  const C = a.C ?? 0.09, Lc = clamp(a.L, 0.3, 0.85);
+  const at = (v) => {  // the picked colour with this mode at value v
+    const b = { ...a, [D.mode]: v };
+    return D.mode === "ds" ? oklabCss(Lc, C * Math.max(1 + v, 0), a.hue + (b.dh || 0))
+      : D.mode === "dl" ? oklabCss(clamp(a.L + v, 0.03, 0.97), C * Math.max(1 + (b.ds || 0), 0), a.hue + (b.dh || 0))
+      : oklabCss(Lc, C * Math.max(1 + (b.ds || 0), 0), a.hue + v);
+  };
   ctx.save();
-  ctx.lineWidth = 1.5;
-  ctx.strokeStyle = "rgba(255,255,255,.55)";
-  ctx.beginPath(); ctx.arc(x, y, R, 0, 7); ctx.stroke();
-  for (const [dx, dy, col, name] of [[0, -1, "#e8c440", "yellow"], [0, 1, "#4a78d8", "blue"], [1, 0, "#d24fb4", "magenta"], [-1, 0, "#4fb05a", "green"]]) {
-    ctx.fillStyle = col; ctx.strokeStyle = "rgba(0,0,0,.6)";
-    ctx.beginPath(); ctx.arc(x + dx * R, y + dy * R, 7, 0, 7); ctx.fill(); ctx.stroke();
+  // the bar: left/right from where the drag started, in this colour
+  const g = ctx.createLinearGradient(x - W / 2, 0, x + W / 2, 0);
+  for (let i = 0; i <= 8; i++) {
+    const px = (i / 8 - 0.5) * W, v = clamp(D.base[D.mode] + (px + D.sx - D.sx0) / 150 * gain * f, lo, hi);
+    g.addColorStop(i / 8, at(v));
   }
+  ctx.fillStyle = "rgba(0,0,0,.55)"; ctx.fillRect(x - W / 2 - 8, top - 22, W + 16, H + 30);
+  ctx.fillStyle = g; ctx.fillRect(x - W / 2, top, W, H);
+  ctx.fillStyle = "#ddd"; ctx.font = "11px -apple-system, sans-serif"; ctx.textAlign = "center";
+  ctx.fillText(label + "  ·  ⇧ saturation  ⌘ brightness", x, top - 8);
+  const mx = clamp(D.cx - D.sx, -W / 2, W / 2) + x;  // the pointer on the bar
+  ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.strokeRect(mx - 3, top - 3, 6, H + 6);
+  // before (left) | after (right) at the spot
   const after = selAfter(a);
-  if (!D.shift) {  // the line to the pointer, ending in the new colour
-    ctx.strokeStyle = "rgba(255,255,255,.85)"; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(D.cx, D.cy); ctx.stroke();
-    ctx.fillStyle = after; ctx.strokeStyle = "#fff";
-    ctx.beginPath(); ctx.arc(D.cx, D.cy, 9, 0, 7); ctx.fill(); ctx.stroke();
-  }
-  // before (left) | after (right)
-  ctx.fillStyle = selBefore(a); ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, 18, Math.PI / 2, Math.PI * 1.5); ctx.fill();
-  ctx.fillStyle = after; ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, 18, -Math.PI / 2, Math.PI / 2); ctx.fill();
-  ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 18, 0, 7); ctx.stroke();
+  ctx.fillStyle = selBefore(a); ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, 16, Math.PI / 2, Math.PI * 1.5); ctx.fill();
+  ctx.fillStyle = after; ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, 16, -Math.PI / 2, Math.PI / 2); ctx.fill();
+  ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 16, 0, 7); ctx.stroke();
   ctx.restore();
 }
 window.addEventListener("mousemove", (ev) => {
   if (!S.selDrag) return;
-  S.selDrag.cx = L(ev).x; S.selDrag.cy = L(ev).y; S.selDrag.fine = ev.altKey;
+  S.selDrag.cx = L(ev).x; S.selDrag.cy = L(ev).y; S.selDrag.fine = ev.altKey; S.selDrag.mode = selMode(ev);
   selMove();
 });
 window.addEventListener("mouseup", () => {
@@ -2763,7 +2828,7 @@ function setTool(t) {
     light: "click a spot, then drag up to brighten or down to darken that brightness. [ ] = width",
     crop: "drag on the picture for a new crop, outside it to rotate",
     dust: "click a circle to switch its repair, click elsewhere to mark a spot. Hold \\ to compare",
-    selective: "click a colour (e.g. a t-shirt), drag towards a colour to change it; ⇧-drag up/down for brightness · ⌥ finer",
+    selective: "click a colour (e.g. a t-shirt), drag left/right for its hue; ⇧ saturation, ⌘ brightness, ⌥ finer",
   }[t] || "");
 }
 // Eye buttons: show or hide samples / measured points on the image.

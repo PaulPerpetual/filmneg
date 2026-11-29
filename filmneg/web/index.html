@@ -127,8 +127,8 @@
 
     <div class="panel" id="sel-panel">
       <h3>Selective colour <button class="switch" data-power="selective" role="switch" aria-checked="true" title="Turn this panel off for a moment to compare (not saved)"><i></i></button></h3>
-      <div class="row"><button data-tool="selective" class="icon target" title="Selective colour on the image (H): click a colour, e.g. a t-shirt, then drag towards a colour (up yellow, down blue, right magenta, left green); ⇧-drag up/down for its brightness, ⌥ finer. Click it again to edit it further"><svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="10" cy="10" r="6"/><circle cx="10" cy="10" r="1.6" fill="currentColor"/><path d="M10 1.5v3M10 15.5v3M1.5 10h3M15.5 10h3"/></svg></button><span id="sel-list" class="swatches"></span></div>
-      <div class="muted small" id="sel-empty">Change one colour only, e.g. a blue t-shirt: press the target (H), click the colour on the picture and drag towards another colour; ⇧-drag for brightness. Skin is left alone.</div>
+      <div class="row"><button data-tool="selective" class="icon target" title="Selective colour on the image (H): click a colour, e.g. a t-shirt, and drag left/right to change its hue; hold ⇧ for saturation, ⌘ for brightness, ⌥ finer. Click it again to edit it further"><svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="10" cy="10" r="6"/><circle cx="10" cy="10" r="1.6" fill="currentColor"/><path d="M10 1.5v3M10 15.5v3M1.5 10h3M15.5 10h3"/></svg></button><span id="sel-list" class="swatches"></span></div>
+      <div class="muted small" id="sel-empty">Change one colour only, e.g. a blue t-shirt: press the target (H), click the colour on the picture and drag left/right for its hue; ⇧ saturation, ⌘ brightness. Skin is left alone.</div>
       <div id="sel-edit" hidden>
         <div class="row small muted" id="sel-before-after" title="The picked colour before and after">Before <span class="b"></span><span class="a"></span> after</div>
         <div id="sel-sliders"></div>
