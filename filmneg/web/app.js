@@ -2380,7 +2380,7 @@ function selMove() {
 function drawSelWheel(ctx) {
   const D = S.selDrag, a = D && D.ready && selList()[D.i];
   if (!a) return;
-  const x = D.sx, y = D.sy, W = 220, H = 10, top = y + 30;
+  const x = D.sx, y = D.sy, W = 220, H = 10, top = y + 46;
   const [label, gain, lo, hi] = SEL_MODES[D.mode], f = D.fine ? 0.25 : 1;
   const C = a.C ?? 0.09, Lc = clamp(a.L, 0.3, 0.85);
   const at = (v) => {  // the picked colour with this mode at value v
