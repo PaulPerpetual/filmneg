@@ -11,6 +11,7 @@ An adjustment is a dict:
   dh       hue shift (radians)
   ds       saturation change (-1 .. +1: chroma x (1 + ds))
   dl       brightness change (Oklab L, about -0.2 .. +0.2)
+  dc       contrast within this colour, around the picked lightness L (-0.8 .. +1)
 The browser's live preview mirrors weight() and apply() line for line.
 """
 import numpy as np
@@ -18,7 +19,7 @@ import numpy as np
 from .color import SKIN_HUE
 
 DEFAULT = {"hue": 0.0, "L": 0.5, "range": 0.5, "soft": 0.35, "lum": 0.0, "skin": True,
-           "dh": 0.0, "ds": 0.0, "dl": 0.0}
+           "dh": 0.0, "ds": 0.0, "dl": 0.0, "dc": 0.0}
 CHROMA = (0.012, 0.045)   # greys don't belong to any colour: fade in over this chroma
 SKIN = (0.22, 0.45)       # protection: full within 0.22 rad (~13°) of skin hue, none beyond 0.45
 
@@ -64,6 +65,6 @@ def apply(lab, adjustments):
         w = weight(L, C, h, a)
         h = h + w * a["dh"]
         C = C * np.maximum(1 + w * a["ds"], 0)
-        L = L + w * a["dl"]
+        L = L + w * (a["dl"] + a["dc"] * (L - a["L"]))
         A, B = C * np.cos(h), C * np.sin(h)
     return np.stack([L, A, B], axis=-1)

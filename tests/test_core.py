@@ -466,3 +466,11 @@ def test_selective_colour_changes_one_colour_only():
     assert np.allclose(shown[0, 1:], plain[0, 1:], atol=1e-3)         # the rest as it is
     w = selective.weight(np.array([0.5]), np.array([0.1]), np.array([hue + 0.4]), {"hue": hue})
     assert 0 < w[0] < 1                                               # soft falloff, no hard edge
+
+
+def test_selective_contrast_spreads_around_the_picked_brightness():
+    from filmneg import selective
+    lab = np.array([[0.4, -0.02, -0.12], [0.6, -0.02, -0.12], [0.5, 0.0, 0.0]])  # dark blue, light blue, grey
+    hue = float(np.arctan2(-0.12, -0.02))
+    out = selective.apply(lab, [{"hue": hue, "L": 0.5, "dc": 0.5, "skin": False}])
+    assert out[0, 0] < 0.4 and out[1, 0] > 0.6 and out[2, 0] == 0.5

@@ -395,7 +395,7 @@ function paintSelective(lut, SEL, base) {
       const adj = SEL[n], wt = selWeight(L, C, hh, adj, sk);
       if (wt <= 0) continue;
       if (n === red) m = wt;
-      any = true; hh += wt * adj.dh; C *= Math.max(1 + wt * adj.ds, 0); L += wt * adj.dl;
+      any = true; hh += wt * adj.dh; C *= Math.max(1 + wt * adj.ds, 0); L += wt * (adj.dl + adj.dc * (L - adj.L));
     }
     if (!any) continue;  // untouched: as painted without the selection
     if (m > 0) {  // shaping the selection: show it in red
@@ -446,7 +446,7 @@ function paintCore(lut, keep) {
         let C = Math.hypot(a, bb), hh = Math.atan2(bb, a);
         const w = selWeight(L, C, hh, adj, lut.skin_hue);
         if (w <= 0) continue;
-        hh += w * adj.dh; C *= Math.max(1 + w * adj.ds, 0); L += w * adj.dl;
+        hh += w * adj.dh; C *= Math.max(1 + w * adj.ds, 0); L += w * (adj.dl + adj.dc * (L - adj.L));
         a = C * Math.cos(hh); bb = C * Math.sin(hh);
       }
       a *= sat; bb *= sat;
@@ -2312,7 +2312,7 @@ $("#btn-paste-roll").onclick = () => {
 // stronger; ⇧-drag up/down changes its brightness. Each selection fades out
 // softly in hue (and, if asked, in brightness), skips greys and leaves skin
 // alone. Mirrors selective.py.
-const SEL_DEFAULT = { hue: 0, L: 0.5, range: 0.5, soft: 0.35, lum: 0, skin: true, dh: 0, ds: 0, dl: 0 };
+const SEL_DEFAULT = { hue: 0, L: 0.5, range: 0.5, soft: 0.35, lum: 0, skin: true, dh: 0, ds: 0, dl: 0, dc: 0 };
 const sm = (e0, e1, x) => { const t = clamp((x - e0) / Math.max(e1 - e0, 1e-6), 0, 1); return t * t * (3 - 2 * t); };
 const hueDist = (h, h0) => { let d = Math.abs(h - h0) % (2 * Math.PI); return d > Math.PI ? 2 * Math.PI - d : d; };
 function selWeight(L, C, h, a, skinHue) {
@@ -2361,14 +2361,15 @@ async function selDown(ev, p) {
     renderSelective(); selMove();
   } catch (e) { console.error(e); S.selDrag = null; endDrag(); }
 }
-// One thing per drag, left/right: hue; with ⇧ saturation; with ⌘ brightness;
-// ⌥ finer. Small steps, so changes stay believable.
+// One thing per drag, left/right: saturation; with ⇧ brightness; with ⌘
+// contrast (within this colour); ⌥ finer. Small steps, so changes stay believable.
+// (Hue is left out on purpose: shifting it almost always looks fake.)
 const SEL_MODES = {
-  dh: ["Hue", Math.PI / 180 * 8, -Math.PI / 4, Math.PI / 4, (v) => fmt(v * 180 / Math.PI) + "°"],
   ds: ["Saturation", 0.15, -1, 1, (v) => fmt(v * 100) + "%"],
   dl: ["Brightness", 0.03, -0.2, 0.2, (v) => fmt(v * 100)],
+  dc: ["Contrast", 0.15, -0.8, 1, (v) => fmt(v * 100) + "%"],
 };  // label, change per 150 px, min, max, shown as
-const selMode = (ev) => (ev.shiftKey ? "ds" : ev.metaKey || ev.ctrlKey ? "dl" : "dh");
+const selMode = (ev) => (ev.shiftKey ? "dl" : ev.metaKey || ev.ctrlKey ? "dc" : "ds");
 function selMove() {
   const D = S.selDrag;
   if (!D || !D.ready) return;
@@ -2378,7 +2379,7 @@ function selMove() {
   }
   const [label, gain, lo, hi, show] = SEL_MODES[D.mode], f = D.fine ? 0.25 : 1;
   a[D.mode] = clamp(D.base[D.mode] + (D.cx - D.sx0) / 150 * gain * f, lo, hi);
-  hint(`${label} of this colour: ${show(a[D.mode])} · drag left/right · ⇧ saturation · ⌘ brightness · ⌥ finer`);
+  hint(`${label} of this colour: ${show(a[D.mode])} · drag left/right · ⇧ brightness · ⌘ contrast · ⌥ finer`);
   syncSelective(); render(); drawOverlay();
 }
 // On the image while dragging: where the colours are (as on the Shift colour
@@ -2392,21 +2393,28 @@ function drawSelWheel(ctx) {
   const C = a.C ?? 0.09, Lc = clamp(a.L, 0.3, 0.85);
   const at = (v) => {  // the picked colour with this mode at value v
     const b = { ...a, [D.mode]: v };
-    return D.mode === "ds" ? oklabCss(Lc, C * Math.max(1 + v, 0), a.hue + (b.dh || 0))
-      : D.mode === "dl" ? oklabCss(clamp(a.L + v, 0.03, 0.97), C * Math.max(1 + (b.ds || 0), 0), a.hue + (b.dh || 0))
-      : oklabCss(Lc, C * Math.max(1 + (b.ds || 0), 0), a.hue + v);
+    const Cn = C * Math.max(1 + (b.ds || 0), 0), hn = a.hue + (b.dh || 0);
+    return D.mode === "ds" ? oklabCss(Lc, C * Math.max(1 + v, 0), hn)
+      : D.mode === "dl" ? oklabCss(clamp(a.L + v, 0.03, 0.97), Cn, hn)
+      : oklabCss(Lc, Cn, hn);
   };
   ctx.save();
   // the bar: left/right from where the drag started, in this colour
   const g = ctx.createLinearGradient(x - W / 2, 0, x + W / 2, 0);
-  for (let i = 0; i <= 8; i++) {
+  if (D.mode === "dc") {  // contrast: light and dark of this colour, spreading further apart to the right
+    const Cn = C * Math.max(1 + (a.ds || 0), 0), hn = a.hue + (a.dh || 0), Ln = clamp(a.L + (a.dl || 0), 0.15, 0.85);
+    for (let i = 0; i <= 16; i++) {
+      const px = (i / 16 - 0.5) * W, v = clamp(D.base.dc + (px + D.sx - D.sx0) / 150 * gain * f, lo, hi);
+      g.addColorStop(i / 16, oklabCss(clamp(Ln + (i % 2 ? 1 : -1) * 0.1 * (1 + v), 0.03, 0.97), Cn, hn));
+    }
+  } else for (let i = 0; i <= 8; i++) {
     const px = (i / 8 - 0.5) * W, v = clamp(D.base[D.mode] + (px + D.sx - D.sx0) / 150 * gain * f, lo, hi);
     g.addColorStop(i / 8, at(v));
   }
   ctx.fillStyle = "rgba(0,0,0,.55)"; ctx.fillRect(x - W / 2 - 8, top - 22, W + 16, H + 30);
   ctx.fillStyle = g; ctx.fillRect(x - W / 2, top, W, H);
   ctx.fillStyle = "#ddd"; ctx.font = "11px -apple-system, sans-serif"; ctx.textAlign = "center";
-  ctx.fillText(label + "  ·  ⇧ saturation  ⌘ brightness", x, top - 8);
+  ctx.fillText(label + "  ·  ⇧ brightness  ⌘ contrast", x, top - 8);
   const mx = clamp(D.cx - D.sx, -W / 2, W / 2) + x;  // the pointer on the bar
   ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.strokeRect(mx - 3, top - 3, 6, H + 6);
   // before (left) | after (right) at the spot
@@ -2428,9 +2436,9 @@ window.addEventListener("mouseup", () => {
 });
 
 const SEL_SLIDERS = [  // key, label, to slider, from slider, shown as
-  ["dh", "Hue", (v) => v * 180 / Math.PI, (v) => v * Math.PI / 180, (v) => fmt(v * 180 / Math.PI) + "°", -90, 90, 1, "Turns this colour towards its neighbours on the colour wheel"],
   ["ds", "Saturation", (v) => v * 100, (v) => v / 100, (v) => fmt(v * 100) + "%", -100, 100, 1, "More or less colour, this colour only"],
   ["dl", "Brightness", (v) => v * 100, (v) => v / 100, (v) => fmt(v * 100), -30, 30, 0.5, "Lighter or darker, this colour only"],
+  ["dc", "Contrast", (v) => v * 100, (v) => v / 100, (v) => fmt(v * 100) + "%", -80, 100, 1, "More or less contrast within this colour only, around the brightness you clicked: e.g. more modelling in the folds of a shirt, or a calmer sky"],
   ["range", "Range", (v) => v * 180 / Math.PI, (v) => v * Math.PI / 180, (v) => fmt(v * 180 / Math.PI) + "°", 5, 120, 1, "How wide a band of hues counts as this colour (fully)"],
   ["soft", "Softness", (v) => v * 180 / Math.PI, (v) => v * Math.PI / 180, (v) => fmt(v * 180 / Math.PI) + "°", 2, 90, 1, "How gently the change fades out beyond the range: no hard edges"],
   ["lum", "Only similar brightness", (v) => v * 100, (v) => v / 100, (v) => (v > 0 ? "±" + fmt(v * 100) : "any"), 0, 50, 1, "0 = this colour at any brightness; otherwise only as bright as the picked spot, ± this much (e.g. the lit side of the t-shirt only)"],
@@ -2462,9 +2470,9 @@ function syncSelective() {
   // the tracks show where each slider goes, in this colour
   const C = a.C ?? 0.09, Lc = clamp(a.L, 0.3, 0.85), deg = Math.PI / 180;
   const track = (k, stops) => $("#sel-" + k).style.setProperty("--track", `linear-gradient(90deg, ${stops.join(", ")})`);
-  track("dh", [-90, -45, 0, 45, 90].map((d) => oklabCss(Lc, C, a.hue + d * deg)));
   track("ds", [0, 1, 2].map((f) => oklabCss(Lc, C * f, a.hue)));
   track("dl", [-0.3, 0, 0.3].map((d) => oklabCss(clamp(a.L + d, 0.05, 0.95), C, a.hue)));
+  track("dc", [-1, 1, -1, 1, -1, 1, -1, 1, -1].map((sg, n) => oklabCss(clamp(a.L + sg * 0.03 * (n + 1) / 2, 0.05, 0.95), C, a.hue)));
   const sw = $("#sel-before-after");
   sw.querySelector(".b").style.background = selBefore(a); sw.querySelector(".a").style.background = selAfter(a);
   const cur = $$("#sel-list .swatch")[S.selIdx];
@@ -2474,7 +2482,7 @@ function syncSelective() {
   const box = $("#sel-sliders");
   for (const [k, label, , from, , min, max, step, title] of SEL_SLIDERS) {
     const d = document.createElement("div"); d.className = "slider compact";
-    d.innerHTML = `<label></label><input id="sel-${k}" class="${["dh", "ds", "dl"].includes(k) ? "track-var" : ""}" type="range" min="${min}" max="${max}" step="${step}"><span class="num ro" id="sel-${k}-num"></span>`;
+    d.innerHTML = `<label></label><input id="sel-${k}" class="${["ds", "dl", "dc"].includes(k) ? "track-var" : ""}" type="range" min="${min}" max="${max}" step="${step}"><span class="num ro" id="sel-${k}-num"></span>`;
     d.querySelector("label").textContent = label; d.title = title;
     box.appendChild(d);
     const el = d.querySelector("input");
@@ -2838,7 +2846,7 @@ function setTool(t) {
     light: "click a spot, then drag up to brighten or down to darken that brightness. [ ] = width",
     crop: "drag on the picture for a new crop, outside it to rotate",
     dust: "click a circle to switch its repair, click elsewhere to mark a spot. Hold \\ to compare",
-    selective: "click a colour (e.g. a t-shirt), drag left/right for its hue; ⇧ saturation, ⌘ brightness, ⌥ finer",
+    selective: "click a colour (e.g. a t-shirt), drag left/right for its saturation; ⇧ brightness, ⌘ contrast, ⌥ finer",
   }[t] || "");
 }
 // Eye buttons: show or hide samples / measured points on the image.

@@ -107,7 +107,7 @@ roll-off; Reset goes back to that. Auto still works if you ask for it.
 | S | Skin point: click for one point, click and drag for an area (dust specks inside are ignored). Drag a point to move it; hover it and click to remove it (or press Delete) |
 | R | Crop & straighten: the sidebar shows angle, *Level by line* (draw along a horizon or wall edge), aspect ratio (6×7, 4×5, …), lens distortion and *Reset*. Drag the corners or edges to fine-tune, inside to move; a press outside the crop pulls the nearest edge there, ⇧-drag draws a new crop, dragging outside the picture rotates (⌥ finer). Leave with Done |
 | ⌘[ / ⌘] | Rotate 90° left / right (also the two rotate buttons in the toolbar and in Crop). The view turns; crop, points and dust stay where they are, and the export comes out turned. Not copied by Copy settings |
-| H | Selective colour: click a colour on the picture (a t-shirt), drag left/right for its hue; ⇧ saturation, ⌘ brightness |
+| H | Selective colour: click a colour on the picture (a t-shirt), drag left/right for its saturation; ⇧ brightness, ⌘ contrast |
 | B | Browse: every scan as a small picture; click one to open it (Esc closes) |
 | D | Dust: find dust and hairs, review the ranked list, repair (see below) |
 | right-click | Background colour around the picture (white, mid grey, dark), fit |
@@ -269,13 +269,15 @@ and the Light curve, colour with the colour tools.
 Change one colour only, e.g. a blue t-shirt. Press the target in the
 **Selective colour** panel (or H), click the colour on the picture and drag
 **left/right**: one thing at a time, in small steps so it stays believable.
-A plain drag changes its **hue**, with **⇧** its **saturation**, with **⌘** its
-**brightness** (⌥ finer; you can switch keys mid-drag). A bar under the spot
+A plain drag changes its **saturation**, with **⇧** its **brightness**, with **⌘**
+its **contrast** (light and dark within that colour spread apart or come
+together around the brightness you clicked; ⌥ finer; you can switch keys
+mid-drag). Hue is left out on purpose: shifting it almost always looks fake. A bar under the spot
 shows where left and right lead, in that colour, and the circle at the spot
 shows it before | after.
 Clicking the same colour again edits it further; another colour starts a new
-selection (a swatch in the panel). Per selection: **Hue**, **Saturation**,
-**Brightness**, **Range** (how wide a band of hues counts), **Softness** (how
+selection (a swatch in the panel). Per selection: **Saturation**,
+**Brightness**, **Contrast**, **Range** (how wide a band of hues counts), **Softness** (how
 gently it fades out, so there are no edges), **Only similar brightness** (e.g.
 just the lit side of the shirt) and **Protect skin** (on by default: skin
 tones are never touched unless you picked skin itself). Greys are never
