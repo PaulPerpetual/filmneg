@@ -77,7 +77,8 @@ BW_FILTERS = {  # linear R, G, B weights
     # the eye sees them) and a bit more red (skin slightly lighter), less green
     "trix": [0.30, 0.55, 0.15],
 }
-FILM_CURVES = {"trix"}  # these also get a film-like tone curve (no grain)
+FILM_CURVES = {"trix"}
+SEL_MASK = 0.65  # how strongly the selection shows in red  # these also get a film-like tone curve (no grain)
 
 
 def film_curve(e):
@@ -267,15 +268,14 @@ def render_pixels(enc, params, space: RGBSpace):
     out += (y0 - luma(out))[..., None]  # colour only: brightness stays where it was
 
     sel = params.get("selective") or []
-    show = bool(params.get("show_selection")) and bool(sel)
+    shown = None  # with show_selection: how much each pixel is selected, shown in red at the end
     if params["saturation"] != 1.0 or sel:
         lab = space.lin_to_oklab(space.decode(np.clip(out, 0, 1)))
-        lab = selective.apply(lab, sel, show)  # one colour only (e.g. a blue t-shirt)
-        if not show:
-            lab[..., 1:] *= params["saturation"]
+        if sel and params.get("show_selection"):
+            shown = selective.mask(lab, sel)
+        lab = selective.apply(lab, sel)  # one colour only (e.g. a blue t-shirt)
+        lab[..., 1:] *= params["saturation"]
         out = space.encode(np.clip(space.oklab_to_lin(lab), 0, None)).astype(np.float32)
-    if show:  # the selection: the picked colour as it is, the rest grey
-        return np.clip(out, 0.0, 1.0)
 
     mix = bw_mix(params)
     if mix is not None:
@@ -284,6 +284,9 @@ def render_pixels(enc, params, space: RGBSpace):
         if bw_curve(params):
             grey = film_curve(grey)
         out = np.repeat(grey.astype(np.float32)[..., None], 3, axis=-1)
+    if shown is not None:  # the selection in red, as strong as it is selected
+        k = (SEL_MASK * shown)[..., None].astype(np.float32)
+        out = out * (1 - k) + np.array([1.0, 0.0, 0.0], np.float32) * k
 
     return np.clip(out, 0.0, 1.0)
 

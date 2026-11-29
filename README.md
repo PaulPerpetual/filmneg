@@ -279,8 +279,9 @@ selection (a swatch in the panel). Per selection: **Hue**, **Saturation**,
 gently it fades out, so there are no edges), **Only similar brightness** (e.g.
 just the lit side of the shirt) and **Protect skin** (on by default: skin
 tones are never touched unless you picked skin itself). Greys are never
-affected. Hold **Show** to see the selection: it keeps its colour, the rest
-turns grey. Saved with the edit, copied with Copy settings.
+affected. While you move Range, Softness or Only similar brightness, and while you hold
+**Show**, the selection shows in red (the stronger the red, the more it is
+affected). Saved with the edit, copied with Copy settings.
 
 ### Black & white
 

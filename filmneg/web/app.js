@@ -388,14 +388,21 @@ function paintSelective(lut, SEL, base) {
   const Bi = sp.m2_inv.flat(), Ai = sp.lms_to_lin.flat(), sk = lut.skin_hue;
   const ctx = ctx2d(liveCanvas), im = ctx.createImageData(w, h, { colorSpace: CANVAS_SPACE }), o = im.data;
   o.set(base.data);
+  const red = S.selMask ? SEL.indexOf(SEL[S.selIdx]) : -1, K = 0.65;  // the selection being shaped, in red
   for (let i = 0, j = 0; i < Ls.length; i++, j += 4) {
-    let L = Ls[i], C = Cs[i], hh = Hs[i], any = false;
-    for (const adj of SEL) {
-      const wt = selWeight(L, C, hh, adj, sk);
+    let L = Ls[i], C = Cs[i], hh = Hs[i], any = false, m = 0;
+    for (let n = 0; n < SEL.length; n++) {
+      const adj = SEL[n], wt = selWeight(L, C, hh, adj, sk);
       if (wt <= 0) continue;
+      if (n === red) m = wt;
       any = true; hh += wt * adj.dh; C *= Math.max(1 + wt * adj.ds, 0); L += wt * adj.dl;
     }
     if (!any) continue;  // untouched: as painted without the selection
+    if (m > 0) {  // shaping the selection: show it in red
+      const k = K * m;
+      o[j] = o[j] * (1 - k) + 255 * k; o[j + 1] *= 1 - k; o[j + 2] *= 1 - k;
+      continue;
+    }
     const a = C * Math.cos(hh) * sat, bb = C * Math.sin(hh) * sat;
     const l = (Bi[0] * L + Bi[1] * a + Bi[2] * bb) ** 3, mm = (Bi[3] * L + Bi[4] * a + Bi[5] * bb) ** 3, s_ = (Bi[6] * L + Bi[7] * a + Bi[8] * bb) ** 3;
     let r = Math.min(1, Math.max(0, Ai[0] * l + Ai[1] * mm + Ai[2] * s_)), g = Math.min(1, Math.max(0, Ai[3] * l + Ai[4] * mm + Ai[5] * s_)), b = Math.min(1, Math.max(0, Ai[6] * l + Ai[7] * mm + Ai[8] * s_));
@@ -2471,12 +2478,15 @@ function syncSelective() {
     d.querySelector("label").textContent = label; d.title = title;
     box.appendChild(d);
     const el = d.querySelector("input");
+    // Range, Softness and Only similar brightness show what they select, in red, while dragging
+    const masks = ["range", "soft", "lum"].includes(k);
     el.addEventListener("input", () => {
       const a = selList()[S.selIdx]; if (!a) return;
       if (!S.dragging) startDrag();
+      if (masks) S.selMask = true;
       a[k] = from(+el.value); syncSelective(); render();
     });
-    el.addEventListener("change", () => { endDrag(); commit(); });
+    el.addEventListener("change", () => { S.selMask = false; endDrag(); commit(); });
     el.addEventListener("dblclick", () => { const a = selList()[S.selIdx]; if (!a) return; a[k] = SEL_DEFAULT[k]; syncSelective(); render(); commit(); });
   }
   $("#sel-skin").onchange = (e) => { const a = selList()[S.selIdx]; if (!a) return; a.skin = e.target.checked; render(); commit(); };

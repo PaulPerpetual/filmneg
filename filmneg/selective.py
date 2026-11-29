@@ -43,24 +43,27 @@ def weight(L, C, h, adj):
     return w
 
 
-def apply(lab, adjustments, show=False):
-    """lab: Oklab (..., 3). Returns the changed lab; with show=True, the
-    selection itself: the selected colour as it is, everything else grey."""
+def mask(lab, adjustments):
+    """How much each pixel belongs to the selections (0..1), before any change."""
+    L, A, B = lab[..., 0], lab[..., 1], lab[..., 2]
+    C, h = np.hypot(A, B), np.arctan2(B, A)
+    total = np.zeros_like(L)
+    for adj in adjustments:
+        total = np.maximum(total, weight(L, C, h, adj))
+    return total
+
+
+def apply(lab, adjustments):
+    """lab: Oklab (..., 3). Returns the changed lab."""
     if not adjustments:
         return lab
     L, A, B = lab[..., 0], lab[..., 1], lab[..., 2]
-    total = np.zeros_like(L)
     for adj in adjustments:
         a = {**DEFAULT, **adj}
         C, h = np.hypot(A, B), np.arctan2(B, A)
         w = weight(L, C, h, a)
-        total = np.maximum(total, w)
-        if show:
-            continue
         h = h + w * a["dh"]
         C = C * np.maximum(1 + w * a["ds"], 0)
         L = L + w * a["dl"]
         A, B = C * np.cos(h), C * np.sin(h)
-    if show:
-        return np.stack([L, A * total, B * total], axis=-1)
     return np.stack([L, A, B], axis=-1)
