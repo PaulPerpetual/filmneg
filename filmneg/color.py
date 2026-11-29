@@ -87,9 +87,90 @@ DISPLAY_P3 = RGBSpace(
 )
 
 def space_from_profile_name(name: str | None) -> RGBSpace:
-    if name and "adobe" in name.lower():
+    if name and "adobe" in name.lower() and "wide" not in name.lower():
         return ADOBE_RGB
     return SRGB
+
+
+_BRADFORD = np.array([[0.8951, 0.2664, -0.1614], [-0.7502, 1.7135, 0.0367], [0.0389, -0.0685, 1.0296]])
+_D50 = np.array([0.9642, 1.0, 0.8249])
+_D65 = np.array([0.95047, 1.0, 1.08883])
+
+
+def _icc_tags(icc: bytes):
+    import struct
+    n = struct.unpack(">I", icc[128:132])[0]
+    tags = {}
+    for i in range(n):
+        sig, off, size = struct.unpack(">4sII", icc[132 + 12 * i:144 + 12 * i])
+        tags[sig.decode("latin-1")] = icc[off:off + size]
+    return tags
+
+
+def _s15(b):
+    import struct
+    return struct.unpack(">i", b)[0] / 65536.0
+
+
+def _xyz_tag(t):
+    return np.array([_s15(t[8 + 4 * i:12 + 4 * i]) for i in range(3)])
+
+
+def _trc_gamma(t):
+    """A tone curve tag -> a power-law gamma, or None if it is the sRGB curve."""
+    import struct
+    kind = t[:4]
+    if kind == b"curv":
+        n = struct.unpack(">I", t[8:12])[0]
+        if n == 0:
+            return 1.0
+        if n == 1:
+            return struct.unpack(">H", t[12:14])[0] / 256.0
+        table = np.frombuffer(t[12:12 + 2 * n], ">u2").astype(np.float64) / 65535.0
+        x = np.linspace(0, 1, n)
+    elif kind == b"para":
+        ftype = struct.unpack(">H", t[8:10])[0]
+        g = _s15(t[12:16])
+        if ftype == 0:
+            return g
+        x = np.linspace(0, 1, 256)
+        prm = [_s15(t[12 + 4 * i:16 + 4 * i]) for i in range({1: 3, 2: 4, 3: 5, 4: 7}.get(ftype, 1))]
+        g, a, b = prm[0], prm[1], prm[2]
+        if ftype == 3:
+            c, d = prm[3], prm[4]
+            table = np.where(x >= d, np.clip(a * x + b, 0, None) ** g, c * x)
+        else:
+            table = np.clip(a * x + b, 0, None) ** g
+    else:
+        raise ValueError("unknown tone curve")
+    srgb = np.where(x <= 0.04045, x / 12.92, ((x + 0.055) / 1.055) ** 2.4)
+    if np.max(np.abs(table - srgb)) < 0.004:
+        return None
+    m = (x > 0.05) & (x < 0.95) & (table > 0)
+    return float(np.median(np.log(table[m]) / np.log(x[m])))  # the closest pure power law
+
+
+def space_from_icc(icc: bytes | None, name: str | None = None) -> RGBSpace:
+    """The RGB space an ICC profile describes (matrix/TRC profiles, as cameras,
+    DPP, Lightroom and scanners write them: sRGB, Adobe RGB, Wide Gamut RGB,
+    ProPhoto, Display P3, Apple RGB, ColorMatch, ...). Falls back on the name."""
+    if not icc:
+        return SRGB
+    low = (name or "").lower()
+    if "srgb" in low or "iec61966" in low:
+        return SRGB
+    if "adobe rgb" in low and "wide" not in low:
+        return ADOBE_RGB
+    try:
+        tags = _icc_tags(icc)
+        cols = np.stack([_xyz_tag(tags[k]) for k in ("rXYZ", "gXYZ", "bXYZ")], axis=1)  # D50, as ICC stores them
+        # back to the profile's own white (D65 for nearly all; Oklab and the display maths assume D65)
+        adapt = np.linalg.inv(_BRADFORD) @ np.diag((_BRADFORD @ _D65) / (_BRADFORD @ _D50)) @ _BRADFORD
+        to_xyz = adapt @ cols
+        gamma = _trc_gamma(tags["rTRC"])
+        return RGBSpace(name or "embedded profile", to_xyz, gamma)
+    except Exception:
+        return space_from_profile_name(name)
 
 
 def luma(enc):

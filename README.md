@@ -59,6 +59,15 @@ from the export. If you had changed the scan since, that state is kept as a
 version called "Before reopening …". An export that another app saved over
 (e.g. Pixelmator) has lost the settings: the scan then opens as it is.
 
+### Photos from a camera (e.g. TIFFs from Canon DPP)
+
+filmneg reads the colour profile embedded in any file (sRGB, Adobe RGB, Wide
+Gamut RGB, ProPhoto, Display P3, …), so a picture looks as it does in
+Pixelmator or Preview. A finished photo from a camera or raw converter (EXIF
+exposure data, a camera maker or DPP / Lightroom / Capture One in the file)
+opens exactly as it is: no film-border crop, no levels stretch, no highlight
+roll-off; Reset goes back to that. Auto still works if you ask for it.
+
 ### A good order of work
 
 1. **Auto** sets each channel's black and white point (crop is detected on first open; Reset in crop mode re-detects it)

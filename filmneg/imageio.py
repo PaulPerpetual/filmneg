@@ -10,7 +10,7 @@ import numpy as np
 import tifffile
 from PIL import Image, ImageCms
 
-from .color import DISPLAY_P3, SRGB, RGBSpace, space_from_profile_name
+from .color import DISPLAY_P3, SRGB, RGBSpace, space_from_icc
 
 
 @dataclass
@@ -20,6 +20,7 @@ class Scan:
     icc: bytes | None
     space: RGBSpace
     profile_name: str | None
+    camera: bool = False     # a finished photo from a camera / raw converter (EXIF exposure data), not a scan
 
 
 def _profile_name(icc):
@@ -31,9 +32,26 @@ def _profile_name(icc):
         return None
 
 
+CAMERA_MAKERS = ("canon", "nikon", "sony", "fujifilm", "olympus", "om digital", "panasonic", "ricoh",
+                 "pentax", "leica", "sigma", "apple", "google", "samsung")
+RAW_CONVERTERS = ("digital photo professional", "lightroom", "camera raw", "capture one", "darktable",
+                  "rawtherapee", "dxo", "silkypix")
+
+
+def _is_camera(page) -> bool:
+    """A finished photo from a camera or raw converter (DPP, Lightroom, ...), not a
+    film scan: EXIF exposure data, a camera maker or a raw converter in the tags."""
+    tag = lambda n: page.tags.get(n).value if page.tags.get(n) is not None else None
+    exif = tag("ExifTag")
+    if isinstance(exif, dict) and {"ExposureTime", "FNumber"} & set(exif):
+        return True
+    make, software = str(tag("Make") or "").lower(), str(tag("Software") or "").lower()
+    return any(m in make for m in CAMERA_MAKERS) or any(r in software for r in RAW_CONVERTERS)
+
+
 def load(path) -> Scan:
     path = Path(path)
-    icc = None
+    icc, camera = None, False
     if path.suffix.lower() in (".tif", ".tiff"):
         with tifffile.TiffFile(path) as tif:
             page = tif.pages[0]
@@ -41,9 +59,14 @@ def load(path) -> Scan:
             tag = page.tags.get("InterColorProfile")
             if tag is not None:
                 icc = bytes(tag.value)
+            camera = _is_camera(page)
     else:
         im = Image.open(path)
         icc = im.info.get("icc_profile")
+        try:
+            camera = bool({0x829A, 0x829D} & set(im.getexif().get_ifd(0x8769)))  # ExposureTime, FNumber
+        except Exception:
+            camera = False
         data = np.asarray(im.convert("RGB"))
 
     if data.ndim == 2:
@@ -52,7 +75,7 @@ def load(path) -> Scan:
     scale = float(np.iinfo(data.dtype).max) if np.issubdtype(data.dtype, np.integer) else 1.0
     rgb = (data.astype(np.float32) / scale)
     name = _profile_name(icc)
-    return Scan(path, rgb, icc, space_from_profile_name(name), name)
+    return Scan(path, rgb, icc, space_from_icc(icc, name), name, camera)
 
 
 def load_small(path, long_side):
@@ -70,7 +93,7 @@ def load_small(path, long_side):
                 f = max(1, int(max(data.shape[:2]) // long_side))
                 small = np.array(data[::f, ::f, :3])
                 scale = float(np.iinfo(small.dtype).max) if np.issubdtype(small.dtype, np.integer) else 1.0
-                return small.astype(np.float32) / scale, space_from_profile_name(_profile_name(icc))
+                return small.astype(np.float32) / scale, space_from_icc(icc, _profile_name(icc))
         except (ValueError, OSError, KeyError, TypeError):
             pass  # compressed or unusual: read it the slow way
     scan = load(path)

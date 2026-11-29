@@ -116,6 +116,12 @@ class Session:
                 params["crop"] = analysis.auto_crop(self.proxies["preview"])
                 params["black"], params["white"] = analysis.auto_levels(self.proxies["preview"], params, self.scan.space)
                 side.write_text(json.dumps(doc, indent=1))
+        elif self.scan.camera:
+            # a finished photo (e.g. a TIFF from Canon DPP): open it exactly as it
+            # is, no film border to crop, no levels stretch, no highlight roll-off
+            params = pipeline.default_params()
+            params.update(crop=[0.0, 0.0, 1.0, 1.0], black=[0.0] * 3, white=[1.0] * 3, shoulder=0.0)
+            doc = {"params": params, "samples": [], "history": []}
         else:
             params = pipeline.default_params()
             params["crop"] = analysis.auto_crop(self.proxies["preview"])
@@ -469,6 +475,9 @@ def make_handler(session: Session):
             return {"params": p}
         if route == "autocrop":
             return {"crop": analysis.auto_crop(pipeline.geometry(s.proxies["preview"], p["angle"], p["distortion"]))}
+        if route == "levels" and s.scan.camera:  # Reset on a finished photo: back to the file as it is
+            p.update(black=[0.0] * 3, white=[1.0] * 3, shoulder=0.0)
+            return {"params": p}
         if route == "levels":
             p["black"], p["white"] = analysis.auto_levels(pipeline.geometry(s.proxies["preview"], p["angle"], p["distortion"]), p, s.scan.space)
             return {"params": p}

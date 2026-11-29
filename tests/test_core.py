@@ -398,3 +398,29 @@ def test_thumbnail_is_cached_and_small(tmp_path):
     assert jpg[:2] == b"\xff\xd8" and len(list((tmp_path / ".filmneg-thumbs").iterdir())) == 1
     assert server.thumbnail(tmp_path, "a.tif") == jpg
     assert server.Session(tmp_path).files() == ["a.tif"]  # the cache folder is hidden
+
+
+def test_embedded_profiles_are_honoured():
+    from filmneg import color
+    from PIL import ImageCms
+    srgb = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+    assert color.space_from_icc(srgb, "some name").gamma is None
+    wide = color.RGBSpace("Wide", np.array([[0.7164, 0.1010, 0.1468], [0.2587, 0.7247, 0.0166], [0.0, 0.0517, 0.7732]]), 563 / 256)
+    sp = color.space_from_icc(imageio.matrix_icc("Wide Gamut RGB", wide), "Wide Gamut RGB")
+    assert abs(sp.gamma - 563 / 256) < 0.01
+    assert sp.to_xyz[0, 0] > 0.65               # not mistaken for sRGB (0.41) or Adobe RGB (0.58)
+    assert np.allclose(sp.to_xyz.sum(axis=1), [0.95047, 1.0, 1.08883], atol=2e-3)  # white lands on D65
+    p3 = color.space_from_icc(imageio.matrix_icc("Display P3", color.DISPLAY_P3), "Display P3")
+    assert np.allclose(p3.to_xyz, color.DISPLAY_P3.to_xyz, atol=1e-3) and p3.gamma is None
+
+
+def test_a_camera_tiff_opens_as_it_is(tmp_path):
+    import tifffile
+    from filmneg import server
+    img = (np.clip(np.random.default_rng(5).normal(0.4, 0.1, (200, 300, 3)), 0, 1) * 65535).astype(np.uint16)
+    tifffile.imwrite(tmp_path / "IMG_0001.tif", img, photometric="rgb",
+                     extratags=[(271, "s", 0, "Canon", True), (305, "s", 0, "Digital Photo Professional", True)])
+    s = server.Session(tmp_path)
+    doc = s.load("IMG_0001.tif")
+    assert doc["params"]["crop"] == [0.0, 0.0, 1.0, 1.0]
+    assert doc["params"]["black"] == [0.0] * 3 and doc["params"]["white"] == [1.0] * 3
