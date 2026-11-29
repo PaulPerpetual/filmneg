@@ -60,7 +60,29 @@ DEFAULTS = {
     "light": {"warmth": 0.0, "tint": 0.0,  # what greys should look like (see analysis.target)
               "shadows": [0.0, 0.0], "midtones": [0.0, 0.0], "highlights": [0.0, 0.0]},
     "curves": {name: curves.zero_curve() for name in curves.CURVE_NAMES},
+    # black & white: "off" keeps colour; otherwise grey = mix of linear R, G, B
+    # (normalised to sum 1), like a colour filter on the lens with b/w film
+    "bw": {"filter": "off", "mix": [0.25, 0.65, 0.10]},
 }
+
+BW_FILTERS = {  # linear R, G, B weights
+    "neutral": [0.25, 0.65, 0.10],
+    "yellow": [0.40, 0.55, 0.05],   # a touch darker skies, smooth skin
+    "orange": [0.55, 0.42, 0.03],   # darker skies, light clear skin
+    "red": [0.80, 0.20, 0.00],      # dramatic dark skies, pale skin and lips
+    "green": [0.15, 0.75, 0.10],    # lighter foliage, more modelled (darker) skin
+    "blue": [0.10, 0.35, 0.55],     # pale skies, darker skin, more haze
+}
+
+
+def bw_mix(params):
+    """The grey mix of linear R, G, B (summing to 1), or None for colour."""
+    bw = params.get("bw") or {}
+    if bw.get("filter", "off") == "off":
+        return None
+    m = np.asarray(BW_FILTERS.get(bw["filter"], bw.get("mix", BW_FILTERS["neutral"])), np.float64)
+    m = np.clip(m, 0, None)
+    return (m / m.sum() if m.sum() > 0 else np.array(BW_FILTERS["neutral"])).tolist()
 
 
 def default_params():
@@ -73,6 +95,8 @@ def normalize(params):
     for k, v in (params or {}).items():
         if k == "curves":
             out["curves"].update(v)
+        elif k == "bw" and isinstance(v, dict):
+            out["bw"] = {**out["bw"], **v}
         elif k == "levels":
             out["levels"] = _normalize_levels(v)
         elif k == "light":
@@ -225,6 +249,11 @@ def render_pixels(enc, params, space: RGBSpace):
         lab = space.lin_to_oklab(space.decode(np.clip(out, 0, 1)))
         lab[..., 1:] *= params["saturation"]
         out = space.encode(np.clip(space.oklab_to_lin(lab), 0, None)).astype(np.float32)
+
+    mix = bw_mix(params)
+    if mix is not None:
+        lin = space.decode(np.clip(out, 0, 1)) @ np.asarray(mix, np.float32)
+        out = np.repeat(space.encode(np.clip(lin, 0, 1)).astype(np.float32)[..., None], 3, axis=-1)
 
     return np.clip(out, 0.0, 1.0)
 

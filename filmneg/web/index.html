@@ -125,6 +125,19 @@
       <div class="slider"><label title="Blurs only the colour, not lightness or detail (like a blurred copy in Color blend mode, but it stops at edges). 0 = off, 1 = strongest (radius about 1/600 of the long side)">Colour noise</label><input id="nr" type="range" min="0" max="1" step="0.05"><input class="num" data-for="nr" type="text" inputmode="decimal" title="Click, then ↑/↓ for steps of 0.1, ←/→ for 0.01, or type a value and press Enter"></div>
     </div>
 
+    <div class="panel" id="bw-panel">
+      <h3>Black &amp; white</h3>
+      <div class="row"><label for="bw-filter">Filter</label><select id="bw-filter" title="Black and white, like b/w film with a colour filter on the lens. Red, orange and yellow darken skies and lighten skin; green darkens skin and lightens foliage">
+        <option value="off">Off (colour)</option><option value="neutral">No filter</option><option value="yellow">Yellow</option><option value="orange">Orange</option><option value="red">Red</option><option value="green">Green</option><option value="blue">Blue</option><option value="custom">Custom</option>
+      </select></div>
+      <div id="bw-mix">
+        <div class="slider compact"><label>Red</label><input id="bw-r" type="range" min="0" max="100" step="1" title="How much red light counts toward grey: more makes skin, lips and warm things lighter, blue skies darker"><span class="num ro" id="bw-r-num"></span></div>
+        <div class="slider compact"><label>Green</label><input id="bw-g" type="range" min="0" max="100" step="1" title="How much green light counts toward grey: more makes foliage lighter, skin a little darker"><span class="num ro" id="bw-g-num"></span></div>
+        <div class="slider compact"><label>Blue</label><input id="bw-b" type="range" min="0" max="100" step="1" title="How much blue light counts toward grey: more makes skies lighter, skin darker"><span class="num ro" id="bw-b-num"></span></div>
+        <div class="muted small">The mix always adds up to 100%, so brightness stays about the same. The colour panels still work: a warmer colour by tone curve lightens skin in b/w, like a filter.</div>
+      </div>
+    </div>
+
     <div class="panel" id="light-panel">
       <h3 title="The light the picture was taken in. It sets what neutral means: for the points (their colour and Correct just here) and for the grey eyedropper in Levels">Light</h3>
       <div class="pop-row"><label>Light</label><select id="light-preset" title="The light the picture was taken in: pure grey, or greys keep its warmth (then the Colour by tone curves carry it)"></select></div>

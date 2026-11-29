@@ -263,6 +263,17 @@ Levels, the eyedroppers and the R / G / B curves work per channel, so they
 change brightness and colour together. Set brightness and contrast with Base
 and the Light curve, colour with the colour tools.
 
+### Black & white
+
+The **Black & white** panel turns the picture into grey like b/w film with a
+colour filter on the lens: *No filter*, *Yellow* (slightly darker skies,
+smooth skin), *Orange*, *Red* (dark dramatic skies, pale skin and lips),
+*Green* (lighter foliage, more modelled skin) or *Blue*. The **Red / Green /
+Blue** sliders set your own mix (always 100% together, so the brightness stays
+about the same). It is saved with the edit, copied and pasted, works on scans
+and on camera photos, and Off brings the colour back. The colour panels still
+act before it: warming the skin with Colour by tone lightens it in b/w.
+
 ### Presets
 
 Save the adjustments of a frame as a **preset** (*Save current…*) and put them

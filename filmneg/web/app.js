@@ -176,7 +176,7 @@ function restore(snap) {
 // What changed between two snapshots, in words, for the undo/redo flash.
 const PARAM_NAMES = {
   exposure: "Exposure", contrast: "Contrast", angle: "Rotation", distortion: "Lens distortion", shoulder: "Highlight roll-off", toe: "Shadow roll-off", saturation: "Saturation", nr: "Colour noise", light: "Light",
-  crop: "Crop", quarter: "Rotation 90°", levels: "Levels", black: "Auto levels", white: "Auto levels", slope: "Colour balance", offset: "Colour balance", mode: "Mode",
+  crop: "Crop", quarter: "Rotation 90°", levels: "Levels", black: "Auto levels", white: "Auto levels", slope: "Colour balance", offset: "Colour balance", mode: "Mode", bw: "Black & white",
 };
 const CURVE_LABELS = { warmth: "Yellow/blue curve", tint: "Magenta/green curve", lightness: "Light curve", r: "Red curve", g: "Green curve", b: "Blue curve" };
 function describeChange(a, b) {
@@ -361,6 +361,7 @@ const SRGB_ENC = (() => {  // linear 0..1 in 65536 steps -> sRGB 8-bit
 // the display space (sRGB or Display P3: both use the sRGB tone curve).
 function paintLive(lut) {
   const { w, h, data } = liveSrc, n = lut.n, T = f32(lut.table), Sh = f32(lut.shifts), Li = f32(lut.light), sp = lut.space;
+  const bw = lut.bw;
   const N1 = n - 1, sat = OFF.has("base") ? 1 : S.params.saturation, toS = (DISPLAY === "p3" ? sp.to_p3 : sp.to_srgb).flat();
   const dec = new Float32Array(n);  // encoded (scan space) -> linear
   for (let i = 0; i < n; i++) { const v = i / N1; dec[i] = sp.gamma ? v ** sp.gamma : v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }
@@ -384,6 +385,7 @@ function paintLive(lut) {
       r = Ai[0] * l + Ai[1] * mm + Ai[2] * s_; g = Ai[3] * l + Ai[4] * mm + Ai[5] * s_; b = Ai[6] * l + Ai[7] * mm + Ai[8] * s_;
       r = Math.min(1, Math.max(0, r)); g = Math.min(1, Math.max(0, g)); b = Math.min(1, Math.max(0, b));  // clipped in encoded space too
     }
+    if (bw) { r = g = b = Math.min(1, Math.max(0, bw[0] * r + bw[1] * g + bw[2] * b)); }  // black & white: grey from the mix
     const R = toS[0] * r + toS[1] * g + toS[2] * b, G = toS[3] * r + toS[4] * g + toS[5] * b, Bl = toS[6] * r + toS[7] * g + toS[8] * b;
     o[j] = SRGB_ENC[R <= 0 ? 0 : R >= 1 ? 65535 : (R * 65535) | 0];
     o[j + 1] = SRGB_ENC[G <= 0 ? 0 : G >= 1 ? 65535 : (G * 65535) | 0];
@@ -2338,8 +2340,39 @@ function syncControls() {
     el.nextElementSibling.value = (+S.params[k]).toFixed(2);
   }
   syncLight();
+  syncBW();
   drawLevels();
 }
+
+// ---- Black & white: a filter preset or a custom mix of R, G, B (shown in %, sum 100)
+const BW_FILTERS = { neutral: [25, 65, 10], yellow: [40, 55, 5], orange: [55, 42, 3], red: [80, 20, 0], green: [15, 75, 10], blue: [10, 35, 55] };
+const bwOf = () => ({ filter: "off", mix: [0.25, 0.65, 0.1], ...(S.params.bw || {}) });
+function syncBW() {
+  const bw = bwOf(), mix = BW_FILTERS[bw.filter] || bw.mix.map((v) => v * 100);
+  const sum = mix.reduce((a, v) => a + v, 0) || 1;
+  $("#bw-filter").value = bw.filter;
+  $("#bw-mix").hidden = bw.filter === "off";
+  ["r", "g", "b"].forEach((c, i) => { const v = mix[i] / sum * 100; $("#bw-" + c).value = v; $(`#bw-${c}-num`).textContent = Math.round(v) + "%"; });
+}
+$("#bw-filter").onchange = (e) => {
+  const f = e.target.value, bw = bwOf();
+  S.params.bw = { filter: f, mix: BW_FILTERS[f] ? BW_FILTERS[f].map((v) => v / 100) : bw.mix };
+  e.target.blur(); syncBW(); render(); commit();
+};
+["r", "g", "b"].forEach((c, i) => {
+  const el = $("#bw-" + c);
+  el.addEventListener("input", () => {
+    if (!S.dragging) startDrag();
+    // move this channel, the other two share the rest in their current proportion
+    const cur = [+$("#bw-r").value, +$("#bw-g").value, +$("#bw-b").value].map((v) => v / 100);
+    const v = clamp(+el.value / 100, 0, 1), others = [0, 1, 2].filter((k) => k !== i), rest = others.reduce((a, k) => a + cur[k], 0);
+    const mix = [0, 0, 0]; mix[i] = v;
+    others.forEach((k) => (mix[k] = rest > 1e-6 ? cur[k] / rest * (1 - v) : (1 - v) / 2));
+    S.params.bw = { filter: "custom", mix };
+    syncBW(); render();
+  });
+  el.addEventListener("change", () => { endDrag(); commit(); });
+});
 
 for (const k of SLIDERS) {
   const el = $("#" + k);

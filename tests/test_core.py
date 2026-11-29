@@ -424,3 +424,15 @@ def test_a_camera_tiff_opens_as_it_is(tmp_path):
     doc = s.load("IMG_0001.tif")
     assert doc["params"]["crop"] == [0.0, 0.0, 1.0, 1.0]
     assert doc["params"]["black"] == [0.0] * 3 and doc["params"]["white"] == [1.0] * 3
+
+
+def test_black_and_white_filters():
+    rgb = np.array([[[0.8, 0.5, 0.4], [0.3, 0.5, 0.8], [0.5, 0.5, 0.5]]], np.float32)  # skin, sky, grey
+    base = pipeline.default_params() | {"shoulder": 0.0}
+    red = pipeline.render_pixels(rgb, base | {"bw": {"filter": "red"}}, ADOBE_RGB)
+    blue = pipeline.render_pixels(rgb, base | {"bw": {"filter": "blue"}}, ADOBE_RGB)
+    assert np.allclose(red[..., 0], red[..., 1]) and np.allclose(red[..., 1], red[..., 2])  # grey
+    assert red[0, 0, 0] > blue[0, 0, 0] and red[0, 1, 0] < blue[0, 1, 0]  # red: lighter skin, darker sky
+    assert abs(red[0, 2, 0] - blue[0, 2, 0]) < 1e-3                       # grey stays the same grey
+    colour = pipeline.render_pixels(rgb, pipeline.normalize(base), ADOBE_RGB)
+    assert not np.allclose(colour[..., 0], colour[..., 2])                # off by default
