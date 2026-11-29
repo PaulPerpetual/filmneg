@@ -318,3 +318,10 @@ aside input.track-skin::-moz-range-track { background: linear-gradient(90deg, #b
 .swatches { display: flex; gap: 6px; flex-wrap: wrap; }
 .swatches .swatch { width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 2px solid transparent; }
 .swatches .swatch.active { border-color: var(--accent); }
+input.track-var::-webkit-slider-runnable-track { height: 5px; background: var(--track, #575757); }
+input.track-var::-moz-range-track { height: 5px; background: var(--track, #575757); }
+input.track-var::-webkit-slider-thumb { margin-top: -4px; }
+#sel-before-after { align-items: center; gap: 0; }
+#sel-before-after span { display: inline-block; width: 28px; height: 16px; }
+#sel-before-after .b { margin-left: 8px; border-radius: 4px 0 0 4px; }
+#sel-before-after .a { margin-right: 8px; border-radius: 0 4px 4px 0; }

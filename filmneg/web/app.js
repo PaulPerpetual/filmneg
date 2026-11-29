@@ -585,6 +585,7 @@ function drawOverlay() {
   const ctx = overlay.getContext("2d");
   ctx.clearRect(0, 0, overlay.clientWidth, overlay.clientHeight);
   if (!S.doc || !current) return;
+  if (S.selDrag) { drawSelWheel(ctx); return; }
 
   if (S.tool === "crop") {
     const c = S.cropDrag || S.params.crop;
@@ -2262,8 +2263,17 @@ function selWeight(L, C, h, a, skinHue) {
   if (a.skin && hueDist(a.hue, skinHue) > 0.45) w *= sm(0.22, 0.45, hueDist(h, skinHue));
   return w;
 }
-const SEL_GAIN = 0.10;  // Oklab a/b per 150 px of drag
+const SEL_GAIN = 0.045;  // Oklab a/b per 150 px of drag: gentle, ⌥ for finer still
 const selList = () => (S.params.selective = S.params.selective || []);
+function oklabCss(L, C, h) {
+  const A = C * Math.cos(h), Bb = C * Math.sin(h);
+  const l = (L + 0.3963377774 * A + 0.2158037573 * Bb) ** 3, m = (L - 0.1055613458 * A - 0.0638541728 * Bb) ** 3, q = (L - 0.0894841775 * A - 1.291485548 * Bb) ** 3;
+  const lin = [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * q, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * q, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * q];
+  return "rgb(" + lin.map((v) => Math.round(255 * clamp(v <= 0.0031308 ? 12.92 * v : 1.055 * Math.max(v, 0) ** (1 / 2.4) - 0.055, 0, 1))).join(",") + ")";
+}
+// the picked colour before and after a selection's change
+const selBefore = (a) => oklabCss(a.L, a.C ?? 0.09, a.hue);
+const selAfter = (a) => oklabCss(clamp(a.L + (a.dl || 0), 0.02, 0.98), (a.C ?? 0.09) * Math.max(1 + (a.ds || 0), 0), a.hue + (a.dh || 0));
 const selColour = (a) => {  // a swatch: the picked colour (approximate, for the list)
   const C = 0.09, A = C * Math.cos(a.hue), Bb = C * Math.sin(a.hue), L = clamp(a.L, 0.35, 0.85);
   const l = (L + 0.3963377774 * A + 0.2158037573 * Bb) ** 3, m = (L - 0.1055613458 * A - 0.0638541728 * Bb) ** 3, q = (L - 0.0894841775 * A - 1.291485548 * Bb) ** 3;
@@ -2281,7 +2291,7 @@ async function selDown(ev, p) {
     const list = selList();
     // a click inside an existing selection edits that one, otherwise it starts a new one
     let i = list.findIndex((a) => hueDist(c.hue, a.hue) < (a.range ?? 0.5) / 2 + 0.05 && (!(a.lum > 0) || Math.abs(c.L - a.L) < a.lum));
-    if (i < 0) { list.push({ ...SEL_DEFAULT, hue: c.hue, L: c.L }); i = list.length - 1; }
+    if (i < 0) { list.push({ ...SEL_DEFAULT, hue: c.hue, L: c.L, C: c.C }); i = list.length - 1; }
     S.selIdx = i;
     const a = list[i], C0 = Math.max(c.C, 0.03);
     Object.assign(S.selDrag, { ready: true, i, base: { ...a }, C0,
@@ -2304,7 +2314,35 @@ function selMove() {
     a.ds = clamp(C1 / D.C0 - 1, -1, 2);
     hint(`hue ${fmt(a.dh * 180 / Math.PI)}°, saturation ${fmt(a.ds * 100)}% · ⇧ brightness · ⌥ finer`);
   }
-  syncSelective(); render();
+  syncSelective(); render(); drawOverlay();
+}
+// On the image while dragging: where the colours are (as on the Shift colour
+// wheel: up yellow, down blue, right magenta, left green), the picked colour
+// before | after in the middle, and a line to the pointer in the new colour.
+function drawSelWheel(ctx) {
+  const D = S.selDrag, a = D && D.ready && selList()[D.i];
+  if (!a) return;
+  const x = D.sx, y = D.sy, R = 52;
+  ctx.save();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = "rgba(255,255,255,.55)";
+  ctx.beginPath(); ctx.arc(x, y, R, 0, 7); ctx.stroke();
+  for (const [dx, dy, col, name] of [[0, -1, "#e8c440", "yellow"], [0, 1, "#4a78d8", "blue"], [1, 0, "#d24fb4", "magenta"], [-1, 0, "#4fb05a", "green"]]) {
+    ctx.fillStyle = col; ctx.strokeStyle = "rgba(0,0,0,.6)";
+    ctx.beginPath(); ctx.arc(x + dx * R, y + dy * R, 7, 0, 7); ctx.fill(); ctx.stroke();
+  }
+  const after = selAfter(a);
+  if (!D.shift) {  // the line to the pointer, ending in the new colour
+    ctx.strokeStyle = "rgba(255,255,255,.85)"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(D.cx, D.cy); ctx.stroke();
+    ctx.fillStyle = after; ctx.strokeStyle = "#fff";
+    ctx.beginPath(); ctx.arc(D.cx, D.cy, 9, 0, 7); ctx.fill(); ctx.stroke();
+  }
+  // before (left) | after (right)
+  ctx.fillStyle = selBefore(a); ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, 18, Math.PI / 2, Math.PI * 1.5); ctx.fill();
+  ctx.fillStyle = after; ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, 18, -Math.PI / 2, Math.PI / 2); ctx.fill();
+  ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 18, 0, 7); ctx.stroke();
+  ctx.restore();
 }
 window.addEventListener("mousemove", (ev) => {
   if (!S.selDrag) return;
@@ -2314,7 +2352,7 @@ window.addEventListener("mousemove", (ev) => {
 window.addEventListener("mouseup", () => {
   if (!S.selDrag) return;
   const D = S.selDrag; S.selDrag = null;
-  endDrag(); if (D.ready) commit();
+  endDrag(); drawOverlay(); if (D.ready) commit();
 });
 
 const SEL_SLIDERS = [  // key, label, to slider, from slider, shown as
@@ -2332,7 +2370,7 @@ function renderSelective() {
   list.forEach((a, i) => {
     const b = document.createElement("button");
     b.className = "swatch" + (i === S.selIdx ? " active" : "");
-    b.style.background = selColour(a); b.title = "Selection " + (i + 1);
+    b.style.background = `linear-gradient(90deg, ${selBefore(a)} 50%, ${selAfter(a)} 50%)`; b.title = `Selection ${i + 1}: before | after`;
     b.onclick = () => { S.selIdx = i; renderSelective(); };
     ul.appendChild(b);
   });
@@ -2349,12 +2387,22 @@ function syncSelective() {
     $(`#sel-${k}-num`).textContent = show(a[k] ?? SEL_DEFAULT[k]);
   }
   $("#sel-skin").checked = a.skin !== false;
+  // the tracks show where each slider goes, in this colour
+  const C = a.C ?? 0.09, Lc = clamp(a.L, 0.3, 0.85), deg = Math.PI / 180;
+  const track = (k, stops) => $("#sel-" + k).style.setProperty("--track", `linear-gradient(90deg, ${stops.join(", ")})`);
+  track("dh", [-90, -45, 0, 45, 90].map((d) => oklabCss(Lc, C, a.hue + d * deg)));
+  track("ds", [0, 1, 2].map((f) => oklabCss(Lc, C * f, a.hue)));
+  track("dl", [-0.3, 0, 0.3].map((d) => oklabCss(clamp(a.L + d, 0.05, 0.95), C, a.hue)));
+  const sw = $("#sel-before-after");
+  sw.querySelector(".b").style.background = selBefore(a); sw.querySelector(".a").style.background = selAfter(a);
+  const cur = $$("#sel-list .swatch")[S.selIdx];
+  if (cur) cur.style.background = `linear-gradient(90deg, ${selBefore(a)} 50%, ${selAfter(a)} 50%)`;
 }
 (function buildSelective() {
   const box = $("#sel-sliders");
   for (const [k, label, , from, , min, max, step, title] of SEL_SLIDERS) {
     const d = document.createElement("div"); d.className = "slider compact";
-    d.innerHTML = `<label></label><input id="sel-${k}" type="range" min="${min}" max="${max}" step="${step}"><span class="num ro" id="sel-${k}-num"></span>`;
+    d.innerHTML = `<label></label><input id="sel-${k}" class="${["dh", "ds", "dl"].includes(k) ? "track-var" : ""}" type="range" min="${min}" max="${max}" step="${step}"><span class="num ro" id="sel-${k}-num"></span>`;
     d.querySelector("label").textContent = label; d.title = title;
     box.appendChild(d);
     const el = d.querySelector("input");

@@ -269,7 +269,7 @@ and the Light curve, colour with the colour tools.
 Change one colour only, e.g. a blue t-shirt. Press the target in the
 **Selective colour** panel (or H), click the colour on the picture and drag,
 like Shift colour: up yellow, down blue, right magenta, left green (further =
-stronger, ⌥ finer); **⇧-drag** up/down makes that colour lighter or darker.
+stronger, ⌥ finer; a small wheel at the spot shows which way is which colour, with the colour before | after in the middle); **⇧-drag** up/down makes that colour lighter or darker. The Hue, Saturation and Brightness sliders show their direction in that colour.
 Clicking the same colour again edits it further; another colour starts a new
 selection (a swatch in the panel). Per selection: **Hue**, **Saturation**,
 **Brightness**, **Range** (how wide a band of hues counts), **Softness** (how
