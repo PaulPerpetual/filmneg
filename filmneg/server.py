@@ -599,7 +599,7 @@ def make_handler(session: Session):
         if route == "dust_mask":
             return {"path": s.dust_mask(p)}
         if route == "presets":
-            return {"names": presets.names(), "folder": str(presets.folder())}
+            return {"names": presets.names(), "builtin": presets.builtin_names(), "folder": str(presets.folder())}
         if route == "preset_load":
             return {"settings": presets.load(body["name"])}
         if route == "preset_save":
