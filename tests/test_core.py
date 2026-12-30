@@ -474,3 +474,21 @@ def test_selective_contrast_spreads_around_the_picked_brightness():
     hue = float(np.arctan2(-0.12, -0.02))
     out = selective.apply(lab, [{"hue": hue, "L": 0.5, "dc": 0.5, "skin": False}])
     assert out[0, 0] < 0.4 and out[1, 0] > 0.6 and out[2, 0] == 0.5
+
+
+def test_builtin_bw_presets(tmp_path, monkeypatch):
+    from filmneg import presets
+    monkeypatch.setenv("FILMNEG_PRESETS", str(tmp_path))
+    assert "B&W · Lindbergh portrait" in presets.builtin_names()
+    rgb = np.array([[[0.2, 0.3, 0.6], [0.7, 0.5, 0.3]]], np.float32)
+    for name in presets.BUILTIN:
+        s = presets.load(name)
+        assert set(s) == {"bw", "curves"} and len(s["curves"]["lightness"]) == curves.N_CTRL
+        p = pipeline.normalize(pipeline.default_params() | {"bw": s["bw"]})
+        p["curves"].update(s["curves"])
+        out = pipeline.render_pixels(rgb, p, ADOBE_RGB)
+        assert np.allclose(out[..., 0], out[..., 1]) and np.allclose(out[..., 1], out[..., 2])
+    # a saved preset of the same name takes the built-in one's place
+    presets.save("B&W · Weston", {"bw": {"filter": "red"}})
+    assert "B&W · Weston" not in presets.builtin_names()
+    assert presets.load("B&W · Weston")["bw"]["filter"] == "red"

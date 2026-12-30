@@ -2508,18 +2508,27 @@ function syncSelective() {
 // Saved adjustments (JSON files in a folder you can see in Finder), e.g. a
 // standard starting point for a film stock: the same set Copy settings takes.
 async function loadPresets(select) {
-  const r = await api("presets", {});
-  $("#preset-list").innerHTML = r.names.length ? r.names.map((n) => `<option></option>`).join("") : `<option value="">No presets yet</option>`;
-  [...$("#preset-list").options].forEach((o, i) => { if (r.names.length) o.value = o.textContent = r.names[i]; });
-  if (select) $("#preset-list").value = select;
-  $("#btn-preset-apply").disabled = !r.names.length;
+  const r = await api("presets", {}), builtin = r.builtin || [], sel = $("#preset-list");
+  sel.innerHTML = "";
+  const group = (label, names) => {
+    if (!names.length) return;
+    const g = document.createElement("optgroup"); g.label = label;
+    names.forEach((n) => { const o = document.createElement("option"); o.value = o.textContent = n; g.appendChild(o); });
+    sel.appendChild(g);
+  };
+  group("Mine", r.names); group("Black & white (built in)", builtin);
+  if (!sel.options.length) sel.innerHTML = `<option value="">No presets yet</option>`;
+  if (select) sel.value = select;
+  $("#btn-preset-apply").disabled = !(r.names.length || builtin.length);
   $("#preset-folder").textContent = "Saved in " + r.folder;
 }
 $("#btn-preset-apply").onclick = () => guard("Preset", async () => {
   const name = $("#preset-list").value;
   if (!name) return;
-  const r = await api("preset_load", { name });
-  S.params = { ...S.params, ...clone(r.settings) };
+  const r = await api("preset_load", { name }), got = clone(r.settings);
+  // a preset that sets only some curves (the built-in b/w ones: the Light curve) leaves the others
+  if (got.curves) got.curves = { ...S.params.curves, ...got.curves };
+  S.params = { ...S.params, ...got };
   syncControls(); render(); drawCurve(); commit(); flash("version", "Preset " + name);
 });
 $("#btn-preset-save").onclick = () => {
